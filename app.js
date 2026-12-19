@@ -11,7 +11,7 @@ const supabaseClient = window.supabase?.createClient(
   { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } }
 );
 
-const APP_VERSION = '21';
+const APP_VERSION = '22';
 const APP_VERSION_STORAGE_KEY = 'adl2000AppVersion';
 
 const screens = {
@@ -43,6 +43,8 @@ let currentPlayer = null;
 let authUser = null;
 let supabaseAuthUser = null;
 let activeSupabaseDeviceId = null;
+let deviceSessionHeartbeatTimer = null;
+let deviceSessionHeartbeatBusy = false;
 let authProcessingPromise = null;
 let authProcessingUserId = null;
 let passwordRecoveryMode = false;
@@ -102,6 +104,7 @@ function init() {
 
 const AUTH_DEVICE_KEY_KEY = 'adl2000SupabaseDeviceKey';
 const VAPID_PUBLIC_KEY = 'BNA30PnLy8jIp3IZFYAQputtCPfJQOSIuECDztmI1mX1Hqbh16Fc7spv39_BcBQQxddSlzmvRKVQfuazY2W84QQ';
+const DEVICE_SESSION_HEARTBEAT_MS = 2 * 60 * 1000;
 
 function authMessage(message, kind = '') {
   const box = document.getElementById('authStatus');
@@ -125,6 +128,60 @@ function getDeviceKey() {
     localStorage.setItem(AUTH_DEVICE_KEY_KEY, deviceKey);
   }
   return deviceKey;
+}
+
+function stopDeviceSessionHeartbeat() {
+  if (deviceSessionHeartbeatTimer) {
+    clearInterval(deviceSessionHeartbeatTimer);
+    deviceSessionHeartbeatTimer = null;
+  }
+  document.removeEventListener('visibilitychange', handleDeviceSessionVisibilityChange);
+  window.removeEventListener('focus', refreshDeviceSessionLease);
+  deviceSessionHeartbeatBusy = false;
+}
+
+function startDeviceSessionHeartbeat() {
+  stopDeviceSessionHeartbeat();
+  deviceSessionHeartbeatTimer = window.setInterval(() => {
+    void refreshDeviceSessionLease();
+  }, DEVICE_SESSION_HEARTBEAT_MS);
+  document.addEventListener('visibilitychange', handleDeviceSessionVisibilityChange);
+  window.addEventListener('focus', refreshDeviceSessionLease);
+}
+
+function handleDeviceSessionVisibilityChange() {
+  if (document.visibilityState === 'visible') {
+    void refreshDeviceSessionLease();
+  }
+}
+
+async function refreshDeviceSessionLease() {
+  if (!supabaseClient || !activeSupabaseDeviceId || !authUser?.id || deviceSessionHeartbeatBusy) return;
+
+  deviceSessionHeartbeatBusy = true;
+  try {
+    const { error } = await supabaseClient.rpc('acquire_or_refresh_device_session', {
+      p_device_id: activeSupabaseDeviceId
+    });
+    if (error) throw error;
+  } catch (error) {
+    console.warn('ADL2000-sessie kon niet worden vernieuwd:', error);
+    const message = String(error?.message || '');
+    if (/maximaal twee toestellen|niet geregistreerd of werd ingetrokken|Goedgekeurde login vereist/i.test(message)) {
+      stopDeviceSessionHeartbeat();
+      try {
+        await supabaseClient.auth.signOut({ scope: 'local' });
+      } catch (signOutError) {
+        console.warn('Lokale afmelding na sessiecontrole mislukte:', signOutError);
+      }
+      showOnly('welcome');
+      authMessage(message || 'Je ADL2000-sessie is beëindigd. Meld opnieuw aan.', 'error');
+    }
+    // Bij een tijdelijke netwerkfout blijft de huidige sessie lokaal staan.
+    // De volgende heartbeat probeert opnieuw; de serverlease verloopt na 15 minuten.
+  } finally {
+    deviceSessionHeartbeatBusy = false;
+  }
 }
 
 function bindAuthControls() {
@@ -276,7 +333,7 @@ async function handlePasswordRecovery(event) {
     const { error } = await supabaseClient.auth.updateUser({ password });
     if (error) throw error;
     passwordRecoveryMode = false;
-    await supabaseClient.auth.signOut();
+    await supabaseClient.auth.signOut({ scope: 'local' });
     document.getElementById('passwordRecoveryForm').reset();
     showLoginForm();
     authMessage('Je wachtwoord is gewijzigd. Je kunt nu aanmelden met je nieuwe wachtwoord.', 'success');
@@ -336,7 +393,19 @@ async function registerSupabaseDevice() {
   });
   if (error) throw error;
   if (!data) throw new Error('Supabase gaf geen toestel-ID terug.');
+
+  // Device registrations are unlimited. A separate renewable lease limits
+  // simultaneous logged-in devices to two.
   activeSupabaseDeviceId = data;
+  const { error: sessionError } = await supabaseClient.rpc('acquire_or_refresh_device_session', {
+    p_device_id: activeSupabaseDeviceId
+  });
+  if (sessionError) {
+    activeSupabaseDeviceId = null;
+    throw sessionError;
+  }
+
+  startDeviceSessionHeartbeat();
   return data;
 }
 
@@ -429,10 +498,20 @@ async function processSupabaseUser(user, force = false) {
       startInboxRealtime();
     } catch (error) {
       console.error('Supabase-authenticatie:', error);
+      stopDeviceSessionHeartbeat();
       showOnly('welcome');
-      authMessage(error.message || 'Aanmelden is niet gelukt.', 'error');
-      if (/maximaal twee toestellen/i.test(error.message || '')) {
-        await supabaseClient.auth.signOut();
+      const message = error.message || 'Aanmelden is niet gelukt.';
+      if (/maximaal twee toestellen/i.test(message)) {
+        // Never revoke the user's other devices when this device is denied.
+        try {
+          await supabaseClient.auth.signOut({ scope: 'local' });
+        } catch (signOutError) {
+          console.warn('Lokale afmelding na geweigerde sessie mislukte:', signOutError);
+        }
+        showOnly('welcome');
+        authMessage(message, 'error');
+      } else {
+        authMessage(message, 'error');
       }
     }
   })();
@@ -470,6 +549,8 @@ function addApprovalRefreshButton() {
 }
 
 function resetAuthenticatedState() {
+  stopDeviceSessionHeartbeat();
+  activeSupabaseDeviceId = null;
   authUser = null;
   supabaseAuthUser = null;
   activeAuthUserId = null;
@@ -734,9 +815,23 @@ async function logOut() {
   if (inboxMessageChannel) await supabaseClient?.removeChannel(inboxMessageChannel);
   activeMessageChannel = null;
   inboxMessageChannel = null;
+
+  stopDeviceSessionHeartbeat();
+  if (supabaseClient && activeSupabaseDeviceId) {
+    try {
+      const { error } = await supabaseClient.rpc('release_device_session', {
+        p_device_id: activeSupabaseDeviceId
+      });
+      if (error) console.warn('Actieve ADL2000-sessie kon niet direct worden vrijgegeven:', error);
+    } catch (error) {
+      console.warn('Actieve ADL2000-sessie kon niet direct worden vrijgegeven:', error);
+    }
+  }
+
   try {
     if (supabaseClient) {
-      const { error } = await supabaseClient.auth.signOut();
+      // Local sign-out keeps other devices logged in.
+      const { error } = await supabaseClient.auth.signOut({ scope: 'local' });
       if (error) throw error;
     }
   } catch (error) {
