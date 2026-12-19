@@ -279,6 +279,65 @@ button {
 }
 
 /* =========================================================
+   AUTHENTICATIE EN BEHEER
+   ========================================================= */
+.app.auth-locked .app-header {
+  min-height: 112px;
+  padding-top: calc(18px + env(safe-area-inset-top));
+  padding-bottom: 18px;
+}
+.app.auth-locked .app-header p { display: none; }
+.app.auth-locked .app-content { padding-top: 20px; }
+.auth-card {
+  margin: 0 auto;
+  padding: 24px 20px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  box-shadow: var(--shadow-strong);
+}
+.auth-form { display: grid; gap: 10px; }
+.auth-form h2 { margin-bottom: 4px; }
+.auth-form label { margin-top: 7px; color: var(--text); font-size: 13px; font-weight: 700; }
+.auth-form input {
+  width: 100%; min-height: 48px; padding: 12px 14px;
+  border: 1px solid #cbd9d1; border-radius: 11px;
+  background: #fff; color: var(--text); font-size: 16px;
+}
+.auth-form input:focus { outline: 2px solid rgba(8,120,63,.18); border-color: var(--green); }
+.auth-switch { margin-top: 8px; padding: 8px; }
+.auth-intro { margin: 0 0 4px; font-size: 14px; }
+.auth-status {
+  margin-top: 16px; padding: 12px 13px; border-radius: 10px;
+  background: var(--surface-soft); color: var(--muted);
+  font-size: 13px; line-height: 1.45; overflow-wrap: anywhere;
+}
+.auth-status.error { background: var(--danger-soft); color: var(--danger); }
+.auth-status.success { background: var(--green-soft); color: var(--green-dark); }
+.auth-status.loading { background: #edf3fa; color: #315477; }
+.auth-player-results { margin-top: 2px; max-height: 260px; overflow-y: auto; }
+.selected-player { margin: 8px 0; padding: 11px; border: 1px solid #91c9a8; border-radius: 10px; background: var(--green-soft); color: var(--green-dark); font-size: 13px; font-weight: 700; }
+.secondary-button, .approve-button, .reject-button {
+  border: 0; border-radius: 10px; padding: 10px 13px; font-weight: 700; cursor: pointer;
+}
+.secondary-button { background: var(--surface-soft); color: var(--text); }
+.admin-heading { margin: 4px 0 18px; }
+.admin-heading h2 { margin-bottom: 6px; }
+.admin-toolbar { display: flex; gap: 10px; margin-bottom: 12px; }
+.admin-toolbar button { flex: 1; }
+.admin-toolbar-main .admin-continue-button { width: 100%; }
+.admin-account-list { display: grid; gap: 12px; margin-top: 14px; }
+.admin-account-card { padding: 15px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); }
+.admin-account-details { display: grid; gap: 5px; }
+.admin-account-details strong { font-size: 16px; }
+.admin-account-details span, .admin-account-details small { color: var(--muted); line-height: 1.4; overflow-wrap: anywhere; }
+.admin-account-actions { display: flex; gap: 8px; margin-top: 14px; }
+.admin-account-actions button { flex: 1; }
+.approve-button { background: var(--green); color: #fff; }
+.reject-button { background: var(--danger-soft); color: var(--danger); }
+.admin-account-actions button:disabled, .auth-form button:disabled { opacity: .55; cursor: wait; }
+
+/* =========================================================
 
    WELKOM
 
@@ -6159,4 +6218,838 @@ button {
     width: 100%;
     overflow-x: auto;
   }
+}
+
+/* =========================================================
+   BERICHTEN - ADL2000 communicatie
+   UI-preview; realtime opslag wordt na Supabase-configuratie
+   aangesloten. Bestaande schermstijlen blijven onaangeroerd.
+   ========================================================= */
+.messages-screen,
+.message-chat-screen {
+  padding-bottom: 28px;
+}
+
+.message-preview-notice {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  margin: 14px 0 16px;
+  border: 1px solid #d9e8df;
+  border-radius: 14px;
+  background: #edf7f1;
+  color: #355747;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.message-preview-notice strong {
+  color: var(--green-dark);
+  font-size: 12px;
+}
+.message-preview-notice.compact {
+  margin: 12px 0;
+  padding: 9px 12px;
+}
+
+.message-toolbar {
+  display: grid;
+  gap: 12px;
+  margin: 4px 0 16px;
+}
+.message-filters {
+  display: flex;
+  gap: 7px;
+  overflow-x: auto;
+  padding: 2px 0;
+}
+.message-filter {
+  flex: 0 0 auto;
+  padding: 9px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.message-filter.active {
+  border-color: var(--green);
+  background: var(--green);
+  color: #fff;
+}
+.message-new-button {
+  width: 100%;
+  min-height: 45px;
+}
+
+.message-new-panel {
+  display: grid;
+  gap: 9px;
+  margin: 0 0 16px;
+  padding: 15px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: var(--shadow);
+}
+.message-new-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 3px;
+}
+.message-new-panel label {
+  font-size: 12px;
+  font-weight: 700;
+}
+.message-new-panel input {
+  width: 100%;
+  min-height: 43px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: #f5f8f6;
+}
+.message-new-panel input:disabled {
+  opacity: .7;
+}
+.message-new-panel p {
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.message-conversation-list {
+  display: grid;
+  gap: 10px;
+}
+.message-conversation-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 13px 12px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  box-shadow: 0 5px 16px rgba(17, 55, 37, .045);
+  cursor: pointer;
+}
+.message-avatar {
+  display: grid;
+  flex: 0 0 43px;
+  width: 43px;
+  height: 43px;
+  place-items: center;
+  border-radius: 50%;
+  background: #dcefe4;
+  color: var(--green-dark);
+  font-size: 12px;
+  font-weight: 800;
+}
+.message-avatar.team {
+  border-radius: 13px;
+  background: var(--green);
+  color: #fff;
+}
+.message-conversation-main {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 4px;
+}
+.message-conversation-topline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.message-conversation-topline strong {
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.message-conversation-topline small {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 10px;
+}
+.message-conversation-label {
+  color: var(--green);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .045em;
+}
+.message-conversation-preview {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.message-card-chevron {
+  color: #91a199;
+  font-size: 23px;
+}
+.message-empty-state {
+  padding: 28px 18px;
+  border: 1px dashed #cbd9d1;
+  border-radius: 16px;
+  background: rgba(255,255,255,.55);
+  text-align: center;
+}
+.message-empty-state strong {
+  color: var(--green-dark);
+  font-size: 14px;
+}
+.message-empty-state p {
+  margin-top: 7px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.message-service-info {
+  display: grid;
+  gap: 5px;
+  margin-top: 18px;
+  padding: 14px;
+  border-radius: 15px;
+  background: #eaf2ed;
+}
+.message-service-info strong {
+  color: var(--green-dark);
+  font-size: 12px;
+}
+.message-service-info p {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.message-chat-heading {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 0 4px;
+}
+.message-chat-title-wrap {
+  min-width: 0;
+}
+.message-chat-title-wrap h2 {
+  overflow-wrap: anywhere;
+  font-size: 18px;
+}
+.message-chat-title-wrap p {
+  margin-top: 3px;
+  font-size: 11px;
+}
+.message-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 250px;
+  max-height: min(52vh, 560px);
+  overflow-y: auto;
+  padding: 14px 8px;
+  border: 1px solid var(--border);
+  border-radius: 17px;
+  background: rgba(255,255,255,.72);
+  overscroll-behavior: contain;
+}
+.message-row {
+  display: flex;
+  width: 100%;
+}
+.message-row.incoming {
+  justify-content: flex-start;
+}
+.message-row.outgoing {
+  justify-content: flex-end;
+}
+.message-bubble {
+  max-width: 84%;
+  padding: 10px 12px 8px;
+  border: 1px solid #dfe8e3;
+  border-radius: 15px 15px 15px 4px;
+  background: #fff;
+  box-shadow: 0 3px 10px rgba(17,55,37,.04);
+}
+.message-row.outgoing .message-bubble {
+  border-color: #b9dfc9;
+  border-radius: 15px 15px 4px 15px;
+  background: #e5f4eb;
+}
+.message-bubble small {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--green-dark);
+  font-size: 10px;
+  font-weight: 800;
+}
+.message-bubble p {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+.message-bubble time {
+  display: block;
+  margin-top: 6px;
+  color: #829087;
+  font-size: 9px;
+  text-align: right;
+}
+.message-system-row {
+  display: flex;
+  justify-content: center;
+  padding: 4px 8px;
+}
+.message-system-row span {
+  max-width: 94%;
+  padding: 9px 11px;
+  border: 1px solid #dbe8e0;
+  border-radius: 12px;
+  background: #f0f6f2;
+  color: #52675b;
+  font-size: 11px;
+  line-height: 1.45;
+  text-align: center;
+}
+.message-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: var(--shadow);
+}
+.message-composer textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 42px;
+  max-height: 120px;
+  resize: vertical;
+  padding: 11px 9px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+}
+.message-composer .primary-button {
+  flex: 0 0 auto;
+  width: auto;
+  min-height: 40px;
+  padding: 0 13px;
+  font-size: 12px;
+}
+.message-composer-note {
+  margin: 7px 4px 0;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.4;
+}
+.visually-hidden {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0,0,0,0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+@media (min-width: 600px) {
+  .message-toolbar {
+    grid-template-columns: 1fr auto;
+    align-items: center;
+  }
+  .message-new-button {
+    width: auto;
+    min-width: 155px;
+  }
+}
+
+
+/* Berichten: bovenbalk met directe terugkeer naar Home en pushinstellingen */
+.messages-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 10px;
+}
+.messages-topbar .text-button {
+  padding: 8px 0;
+  text-align: left;
+  white-space: nowrap;
+}
+.message-notification-settings-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 8px 11px;
+  border-radius: 12px;
+  color: var(--green-dark);
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.message-notification-settings-button span {
+  font-size: 15px;
+  line-height: 1;
+}
+.message-settings-screen {
+  padding-bottom: 28px;
+}
+.message-permission-card {
+  display: grid;
+  gap: 12px;
+  margin: 14px 0;
+  padding: 15px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.message-permission-card strong,
+.message-notification-option strong {
+  display: block;
+  color: var(--green-dark);
+  font-size: 13px;
+}
+.message-permission-card p,
+.message-notification-option small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.message-permission-card .primary-button {
+  width: 100%;
+  min-height: 43px;
+}
+.message-permission-card .primary-button:disabled {
+  opacity: .65;
+  cursor: default;
+}
+.message-notification-options {
+  display: grid;
+  gap: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: 0 5px 16px rgba(17, 55, 37, .045);
+}
+.message-notification-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px;
+  cursor: pointer;
+}
+.message-notification-option + .message-notification-option {
+  border-top: 1px solid var(--border);
+}
+.message-notification-option input {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  accent-color: var(--green);
+}
+
+
+/* =========================================================
+   HOME - DIRECTE TOEGANG TOT BERICHTEN
+   ========================================================= */
+.home-greeting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.home-greeting-row h2 {
+  min-width: 0;
+  margin: 0;
+}
+.home-messages-button {
+  position: relative;
+  display: grid;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--green-dark);
+  box-shadow: var(--shadow);
+  cursor: pointer;
+}
+.home-messages-button svg {
+  width: 23px;
+  height: 23px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.home-messages-button:active { transform: scale(.97); }
+
+/* =========================================================
+   WIJZIGING TSP - NATIVE ADL2000-WEERGAVE
+   ========================================================= */
+.tsp-changes-screen { padding-bottom: 24px; }
+.tsp-changes-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 11px 13px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+}
+.tsp-changes-toolbar a { font-weight: 800; text-decoration: none; }
+.tsp-changes-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 132px auto;
+  gap: 8px;
+  margin: 12px 0 8px;
+}
+.tsp-changes-filters .search-input {
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+  min-height: 43px;
+}
+.tsp-changes-division { padding: 0 9px; }
+.tsp-changes-refresh { min-height: 43px; padding: 0 12px; white-space: nowrap; }
+.tsp-changes-summary { margin: 9px 3px; color: var(--muted); font-size: 12px; font-weight: 700; }
+.tsp-changes-list { display: grid; gap: 10px; }
+.tsp-change-card {
+  overflow: hidden;
+  padding: 13px;
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.tsp-change-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.tsp-change-player-wrap { min-width: 0; display: grid; gap: 3px; }
+.tsp-change-player {
+  width: fit-content;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--green-dark);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 850;
+  text-align: left;
+  cursor: pointer;
+}
+.tsp-change-team { color: var(--muted); font-size: 11px; line-height: 1.35; }
+.tsp-change-position {
+  display: grid;
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--surface-soft, #edf5f0);
+  color: var(--green-dark);
+  font-size: 11px;
+  font-weight: 800;
+}
+.tsp-change-values { display: grid; grid-template-columns: 1fr 30px 1fr; align-items: center; gap: 7px; margin: 12px 0 9px; }
+.tsp-change-value { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 11px; border-radius: 11px; background: var(--surface-soft, #edf5f0); }
+.tsp-change-value span { color: var(--muted); font-size: 10px; font-weight: 700; }
+.tsp-change-value strong { color: var(--text); font-size: 19px; font-weight: 900; font-variant-numeric: tabular-nums; }
+.tsp-change-arrow { text-align: center; color: var(--muted); font-size: 19px; font-weight: 900; }
+.tsp-change-values.is-increase .tsp-change-value-new { background: #e4f6e9; }
+.tsp-change-values.is-increase .tsp-change-value-new strong { color: #08733d; }
+.tsp-change-values.is-decrease .tsp-change-value-new { background: #fde9e8; }
+.tsp-change-values.is-decrease .tsp-change-value-new strong { color: #b42318; }
+.tsp-change-values.is-same .tsp-change-value-new strong { color: var(--green-dark); }
+.tsp-change-meta { display: flex; flex-wrap: wrap; gap: 5px 12px; color: var(--muted); font-size: 10px; }
+.tsp-change-comment { margin: 9px 0 0; padding-top: 9px; border-top: 1px solid var(--border); color: var(--text); font-size: 12px; line-height: 1.45; }
+.tsp-changes-footnote { margin: 9px 3px 0; font-size: 11px; }
+@media (max-width: 420px) {
+  .tsp-changes-filters { grid-template-columns: minmax(0, 1fr) 112px; }
+  .tsp-changes-refresh { grid-column: 1 / -1; width: 100%; }
+  .tsp-change-value { padding: 8px; }
+  .tsp-change-value span { font-size: 9px; }
+}
+
+/* =========================================================
+   SPEELDAG - CIJFERS ONDER DE NAMEN, BEURTEN CENTRAAL
+   ========================================================= */
+#matchdayScreen .matchday-readable-card {
+  overflow: hidden;
+  margin: 0 0 13px;
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.matchday-readable-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding: 12px 11px;
+  background: #f6e447;
+  color: #17231d;
+}
+.matchday-readable-team {
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.matchday-readable-team.away { text-align: right; }
+.matchday-readable-score {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 9px;
+  background: rgba(255,255,255,.55);
+  font-size: 17px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+.matchday-readable-score small { font-size: 12px; opacity: .7; }
+.matchday-readable-body { padding: 9px; }
+.matchday-player-pair {
+  margin: 0 0 9px;
+  padding: 10px 8px 8px;
+  border: 1px solid #e0e9e3;
+  border-radius: 12px;
+  background: #fbfdfb;
+}
+.matchday-player-pair:last-child { margin-bottom: 0; }
+.matchday-player-pair-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  padding: 0 2px 8px;
+  border-bottom: 1px solid #e8eee9;
+}
+.matchday-player-side-name {
+  min-width: 0;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.matchday-player-side-name.away { text-align: right; }
+.matchday-player-pair-stats {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 42px minmax(0, 1fr);
+  align-items: stretch;
+  gap: 4px;
+  padding-top: 8px;
+}
+.matchday-player-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 2px;
+  min-width: 0;
+}
+.matchday-player-stat {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  min-width: 0;
+  min-height: 42px;
+  padding: 3px 1px;
+  border-radius: 5px;
+  background: #f0f5f1;
+  text-align: center;
+}
+.matchday-player-stat small {
+  display: block;
+  color: var(--muted);
+  font-size: 7px;
+  line-height: 1.1;
+  font-weight: 900;
+}
+.matchday-player-stat strong {
+  display: block;
+  margin-top: 4px;
+  color: var(--text);
+  font-size: 9px;
+  line-height: 1.1;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.matchday-player-stat.win { background: #c8f0d8; }
+.matchday-player-stat.win strong { color: #07512d; }
+.matchday-player-stat.loss { background: #f8d7d7; }
+.matchday-player-stat.loss strong { color: #922424; }
+.matchday-player-stat.draw { background: #fff0d9; }
+.matchday-player-stat.draw strong { color: #7e510f; }
+.matchday-brt-column {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  min-width: 0;
+  padding: 4px 1px;
+  border-radius: 7px;
+  background: #e9f1eb;
+  color: var(--green-dark);
+  text-align: center;
+}
+.matchday-brt-column small {
+  font-size: 7px;
+  line-height: 1.1;
+  font-weight: 900;
+  overflow-wrap: anywhere;
+}
+.matchday-brt-column strong {
+  margin-top: 5px;
+  font-size: 12px;
+  line-height: 1;
+  font-weight: 950;
+  font-variant-numeric: tabular-nums;
+}
+.matchday-no-parties {
+  padding: 16px 8px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+#matchdayScreen .matchday-readable-card .matchday-detail-link {
+  padding: 12px;
+  font-size: 12px;
+}
+@media (max-width: 380px) {
+  .matchday-readable-header { gap: 5px; padding: 10px 8px; }
+  .matchday-readable-team { font-size: 11px; }
+  .matchday-readable-score { gap: 3px; padding: 4px 6px; font-size: 15px; }
+  .matchday-player-pair { padding: 8px 5px 7px; }
+  .matchday-player-pair-heading { gap: 5px; padding-right: 1px; padding-left: 1px; }
+  .matchday-player-side-name { font-size: 10px; }
+  .matchday-player-pair-stats { grid-template-columns: minmax(0, 1fr) 36px minmax(0, 1fr); gap: 3px; }
+  .matchday-player-stats-grid { gap: 1px; }
+  .matchday-player-stat { min-height: 39px; padding: 2px 0; }
+  .matchday-player-stat small { font-size: 6px; }
+  .matchday-player-stat strong { font-size: 8px; }
+  .matchday-brt-column small { font-size: 6px; }
+  .matchday-brt-column strong { font-size: 11px; }
+}
+
+/* =========================================================
+   KVA - RESULTAAT OPENEN EN INDIVIDUELE DETAILS BEKIJKEN
+   ========================================================= */
+.kva-result-detail-button {
+  width: 100%;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #f1f8f3;
+  color: var(--green-dark);
+  font-size: 11px;
+  font-weight: 850;
+  cursor: pointer;
+}
+.kva-match-detail-screen { display: grid; gap: 12px; }
+.kva-match-detail-back { justify-self: start; }
+.kva-match-detail-score-card {
+  padding: 15px;
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.kva-match-detail-date { margin-top: 6px; color: var(--muted); font-size: 11px; }
+.kva-match-detail-teams {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 5px;
+}
+.kva-match-detail-teams > strong { min-width: 0; font-size: 12px; overflow-wrap: anywhere; }
+.kva-match-detail-teams > strong:last-child { text-align: right; }
+.kva-match-detail-score {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: #e9f4ed;
+  color: var(--green-dark);
+  font-size: 19px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+.kva-match-detail-score small { font-size: 12px; }
+.kva-match-detail-score-card p { margin: 8px 0 0; font-size: 11px; }
+.kva-match-detail-heading { margin: 3px 2px 0; font-size: 15px; }
+@media (max-width: 380px) {
+  .matchday-readable-header { gap: 5px; padding: 10px 8px; }
+  .matchday-readable-team { font-size: 11px; }
+  .matchday-readable-score { gap: 3px; padding: 4px 6px; font-size: 15px; }
+  .matchday-player-pair { padding: 8px 7px 7px; }
+  .matchday-player-pair-heading { gap: 4px; }
+  .matchday-player-side-name { font-size: 11px; }
+  .matchday-brt-pill { padding: 4px; font-size: 8px; }
+}
+
+
+/* Supabase live messaging status and contact picker */
+.message-live-status {
+  margin: 0 0 16px;
+  padding: 11px 13px;
+  border: 1px solid rgba(8, 120, 63, .18);
+  border-radius: 12px;
+  background: rgba(8, 120, 63, .06);
+  color: #355648;
+  font-size: .88rem;
+  line-height: 1.45;
+}
+.message-live-status.compact {
+  margin-top: 12px;
+  margin-bottom: 12px;
+}
+.message-contact-results {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  max-height: 280px;
+  overflow: auto;
+}
+.message-contact-results .player-result {
+  width: 100%;
+  text-align: left;
 }

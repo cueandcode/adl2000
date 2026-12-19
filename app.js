@@ -1,11 +1,22 @@
 const API_URL = 'https://adl2000-api.nicolasmintjens.workers.dev';
 const STORAGE_KEY = 'adl2000Player';
 
-const APP_VERSION = '8';
+// Supabase public client configuration. The publishable key is safe for browser use;
+// all data access is still restricted by the database's Row Level Security policies.
+const SUPABASE_URL = 'https://thmakwipijcekntuhjwu.supabase.co';
+const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_2Jx9vhJzXVDtjSE5BGXW6w_6Sv4nKkB';
+const supabaseClient = window.supabase?.createClient(
+  SUPABASE_URL,
+  SUPABASE_PUBLISHABLE_KEY,
+  { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } }
+);
+
+const APP_VERSION = '21';
 const APP_VERSION_STORAGE_KEY = 'adl2000AppVersion';
 
 const screens = {
   welcome: document.getElementById('welcomeScreen'),
+  admin: document.getElementById('adminScreen'),
   select: document.getElementById('playerSelectScreen'),
   home: document.getElementById('homeScreen'),
   stand: document.getElementById('standScreen'),
@@ -13,6 +24,10 @@ const screens = {
   matchday: document.getElementById('matchdayScreen'),
   series: document.getElementById('seriesScreen'),
   more: document.getElementById('moreScreen'),
+  tspChanges: document.getElementById('tspChangesScreen'),
+  messages: document.getElementById('messagesScreen'),
+  messageSettings: document.getElementById('messageSettingsScreen'),
+  messageChat: document.getElementById('messageChatScreen'),
   records: document.getElementById('recordsScreen'),
   playerStats: document.getElementById('playerStatsScreen'),
   matchDetail: document.getElementById('matchDetailScreen'),
@@ -24,7 +39,17 @@ const screens = {
 const bottomNav = document.getElementById('bottomNav');
 
 let spelers = [];
-let currentPlayer = loadSavedPlayer();
+let currentPlayer = null;
+let authUser = null;
+let supabaseAuthUser = null;
+let activeSupabaseDeviceId = null;
+let authProcessingPromise = null;
+let authProcessingUserId = null;
+let passwordRecoveryMode = false;
+let activeAuthUserId = null;
+let availableRegisterPlayers = [];
+let selectedRegisterPlayer = null;
+let adminReturnScreen = 'home';
 let overviewCache = {};
 let calendarCache = {};
 let calendarMode = 'team';
@@ -42,6 +67,16 @@ let selectedRecordType = 'kortste';
 let selectedRecordCategory = '13-19';
 let playerStatsMode = 'season';
 let playerStatsRenderCache = null;
+let messageActiveFilter = 'all';
+let selectedDemoConversationId = null;
+let liveMessageConversations = [];
+let activeMessageConversation = null;
+let activeMessageChannel = null;
+let inboxMessageChannel = null;
+let contactSearchTimer = null;
+let tspChangesItems = [];
+let tspChangesLoaded = false;
+let tspChangesLoading = false;
 
 init();
 
@@ -59,20 +94,666 @@ function init() {
   bindLiveScores();
   registerServiceWorker();
   showAppUpdateMessage();
-
-  if (currentPlayer) {
-    fillPlayerData();
-    showMainScreen('home');
-  } else {
-    showOnly('welcome');
-  }
+  bindAuthControls();
+  bindMessagingControls();
+  initializeAuth();
 }
 
 
+const AUTH_DEVICE_KEY_KEY = 'adl2000SupabaseDeviceKey';
+const VAPID_PUBLIC_KEY = 'BNA30PnLy8jIp3IZFYAQputtCPfJQOSIuECDztmI1mX1Hqbh16Fc7spv39_BcBQQxddSlzmvRKVQfuazY2W84QQ';
+
+function authMessage(message, kind = '') {
+  const box = document.getElementById('authStatus');
+  if (!box) return;
+  box.textContent = message;
+  box.className = `auth-status ${kind}`.trim();
+}
+
+function adminMessage(message, kind = '') {
+  const box = document.getElementById('adminStatus');
+  if (!box) return;
+  box.textContent = message;
+  box.className = `auth-status ${kind}`.trim();
+}
+
+function getDeviceKey() {
+  let deviceKey = localStorage.getItem(AUTH_DEVICE_KEY_KEY);
+  if (!deviceKey) {
+    const bytes = crypto.getRandomValues(new Uint8Array(32));
+    deviceKey = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+    localStorage.setItem(AUTH_DEVICE_KEY_KEY, deviceKey);
+  }
+  return deviceKey;
+}
+
+function bindAuthControls() {
+  document.getElementById('loginForm')?.addEventListener('submit', handleLogin);
+  document.getElementById('forgotPasswordButton')?.addEventListener('click', handleForgotPassword);
+  document.getElementById('passwordRecoveryForm')?.addEventListener('submit', handlePasswordRecovery);
+  document.getElementById('showRegisterButton')?.addEventListener('click', showRegistrationForm);
+  document.getElementById('backToLoginButton')?.addEventListener('click', showLoginForm);
+  document.getElementById('registerPlayerSearch')?.addEventListener('input', () => {
+    selectedRegisterPlayer = null;
+    const selected = document.getElementById('selectedRegisterPlayer');
+    if (selected) selected.hidden = true;
+    renderRegisterPlayerResults();
+  });
+  document.getElementById('registerForm')?.addEventListener('submit', handleRegistration);
+  document.getElementById('refreshPendingButton')?.addEventListener('click', loadPendingAccounts);
+  document.getElementById('adminLogoutButton')?.addEventListener('click', logOut);
+  document.getElementById('adminContinueButton')?.addEventListener('click', continueToNormalApp);
+}
+
+async function initializeAuth() {
+  showOnly('welcome');
+  if (!supabaseClient) {
+    authMessage('De Supabase-client kon niet geladen worden. Controleer je internetverbinding en herlaad de pagina.', 'error');
+    return;
+  }
+
+  supabaseClient.auth.onAuthStateChange((event, session) => {
+    if (event === 'PASSWORD_RECOVERY') {
+      passwordRecoveryMode = true;
+      setTimeout(showPasswordRecoveryForm, 0);
+    } else if (passwordRecoveryMode && event === 'USER_UPDATED') {
+      // Keep the password recovery form visible until the user saves the new password.
+      return;
+    } else if (session?.user && ['SIGNED_IN', 'TOKEN_REFRESHED', 'USER_UPDATED'].includes(event)) {
+      setTimeout(() => processSupabaseUser(session.user), 0);
+    } else if (event === 'SIGNED_OUT') {
+      resetAuthenticatedState();
+      showOnly('welcome');
+      authMessage('Je bent afgemeld.');
+    }
+  });
+
+  authMessage('Je aanmeldstatus wordt gecontroleerd...', 'loading');
+  const { data, error } = await supabaseClient.auth.getSession();
+  if (error) {
+    authMessage(`Aanmeldstatus kon niet worden gecontroleerd: ${error.message}`, 'error');
+    return;
+  }
+  if (passwordRecoveryMode || isPasswordRecoveryUrl()) {
+    passwordRecoveryMode = true;
+    showPasswordRecoveryForm();
+  } else if (data.session?.user) {
+    await processSupabaseUser(data.session.user);
+  } else {
+    authMessage('Meld je aan met je e-mailadres en wachtwoord.');
+  }
+}
+
+async function handleLogin(event) {
+  event.preventDefault();
+  const email = document.getElementById('loginUsername').value.trim().toLowerCase();
+  const password = document.getElementById('loginPassword').value;
+  const button = document.getElementById('loginButton');
+  if (!email || !password) {
+    authMessage('Vul je e-mailadres en wachtwoord in.', 'error');
+    return;
+  }
+  if (!supabaseClient) {
+    authMessage('Supabase is momenteel niet bereikbaar.', 'error');
+    return;
+  }
+
+  button.disabled = true;
+  button.textContent = 'Bezig met aanmelden...';
+  authMessage('Je wordt aangemeld...', 'loading');
+  try {
+    const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+    if (error) throw error;
+    document.getElementById('loginPassword').value = '';
+    await processSupabaseUser(data.user, true);
+  } catch (error) {
+    authMessage(supabaseAuthErrorMessage(error), 'error');
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Aanmelden';
+  }
+}
+
+function isPasswordRecoveryUrl() {
+  const queryType = new URLSearchParams(window.location.search).get('type');
+  const hashType = new URLSearchParams(window.location.hash.replace(/^#/, '')).get('type');
+  return queryType === 'recovery' || hashType === 'recovery';
+}
+
+function showPasswordRecoveryForm() {
+  showOnly('welcome');
+  document.getElementById('loginForm').hidden = true;
+  document.getElementById('registerForm').hidden = true;
+  document.getElementById('passwordRecoveryForm').hidden = false;
+  authMessage('Stel hieronder je nieuwe wachtwoord in.', 'loading');
+}
+
+async function handleForgotPassword() {
+  const emailInput = document.getElementById('loginUsername');
+  const email = emailInput.value.trim().toLowerCase();
+  if (!email) {
+    authMessage('Vul eerst je e-mailadres in. Daarna kun je een herstelmail aanvragen.', 'error');
+    emailInput.focus();
+    return;
+  }
+  if (!supabaseClient) {
+    authMessage('Supabase is momenteel niet bereikbaar.', 'error');
+    return;
+  }
+
+  const button = document.getElementById('forgotPasswordButton');
+  button.disabled = true;
+  try {
+    const { error } = await supabaseClient.auth.resetPasswordForEmail(email, {
+      redirectTo: window.location.origin + window.location.pathname
+    });
+    if (error) throw error;
+    authMessage('Wanneer dit e-mailadres bij ADL2000 bekend is, ontvang je een e-mail met een link om je wachtwoord opnieuw in te stellen.', 'success');
+  } catch (error) {
+    authMessage(supabaseAuthErrorMessage(error), 'error');
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function handlePasswordRecovery(event) {
+  event.preventDefault();
+  const password = document.getElementById('recoveryPassword').value;
+  const confirmation = document.getElementById('recoveryPasswordConfirm').value;
+  const button = document.getElementById('recoveryPasswordButton');
+  if (password.length < 10) {
+    authMessage('Je nieuwe wachtwoord moet minstens 10 tekens bevatten.', 'error');
+    return;
+  }
+  if (password !== confirmation) {
+    authMessage('De wachtwoorden komen niet overeen.', 'error');
+    return;
+  }
+
+  button.disabled = true;
+  button.textContent = 'Wachtwoord opslaan...';
+  try {
+    const { error } = await supabaseClient.auth.updateUser({ password });
+    if (error) throw error;
+    passwordRecoveryMode = false;
+    await supabaseClient.auth.signOut();
+    document.getElementById('passwordRecoveryForm').reset();
+    showLoginForm();
+    authMessage('Je wachtwoord is gewijzigd. Je kunt nu aanmelden met je nieuwe wachtwoord.', 'success');
+  } catch (error) {
+    authMessage(supabaseAuthErrorMessage(error), 'error');
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Wachtwoord opslaan';
+  }
+}
+
+function supabaseAuthErrorMessage(error) {
+  const message = String(error?.message || 'Onbekende fout.');
+  if (/email not confirmed/i.test(message)) return 'Bevestig eerst je e-mailadres via de e-mail die Supabase heeft verstuurd.';
+  if (/invalid login credentials/i.test(message)) return 'E-mailadres of wachtwoord is niet correct.';
+  if (/user already registered/i.test(message)) return 'Er bestaat al een account met dit e-mailadres. Meld je aan.';
+  return message;
+}
+
+async function loadOwnProfile(userId) {
+  let result;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    result = await supabaseClient
+      .from('profiles')
+      .select('id,email,display_name,role,status,player_id,player_name,team_name,division,created_at,approved_at')
+      .eq('id', userId)
+      .maybeSingle();
+    if (result.error) throw result.error;
+    if (result.data) return result.data;
+    await new Promise(resolve => setTimeout(resolve, 350));
+  }
+  throw new Error('Je ADL2000-profiel kon niet worden aangemaakt. Meld je opnieuw aan of neem contact op met de beheerder.');
+}
+
+async function claimPlayerFromMetadata(user, profile) {
+  const selected = user.user_metadata?.adl_player;
+  if (!selected || profile.player_id || profile.role !== 'player') return profile;
+
+  // De browser stuurt uitsluitend het ADL-speler-ID door.
+  // De Edge Function controleert dit ID opnieuw bij de officiële ADL-Worker
+  // en gebruikt pas daarna de afgeschermde service-role databasefunctie.
+  const { error } = await supabaseClient.functions.invoke('claim-player', {
+    body: {
+      player_id: String(selected.id || '')
+    }
+  });
+  if (error) throw error;
+  return await loadOwnProfile(user.id);
+}
+
+async function registerSupabaseDevice() {
+  const deviceKey = getDeviceKey();
+  const label = `${navigator.platform || 'Browser'} – ADL2000`;
+  const { data, error } = await supabaseClient.rpc('register_current_device', {
+    p_device_key: deviceKey,
+    p_device_label: label
+  });
+  if (error) throw error;
+  if (!data) throw new Error('Supabase gaf geen toestel-ID terug.');
+  activeSupabaseDeviceId = data;
+  return data;
+}
+
+async function processSupabaseUser(user, force = false) {
+  if (!user || !supabaseClient) return;
+  if (!force && authUser?.id === user.id && authUser.profileLoaded) return;
+  if (!force && authProcessingUserId === user.id && authProcessingPromise) return authProcessingPromise;
+
+  authProcessingUserId = user.id;
+  authProcessingPromise = (async () => {
+    authMessage('Je ADL2000-account wordt gecontroleerd...', 'loading');
+    try {
+      let profile = await loadOwnProfile(user.id);
+      profile = await claimPlayerFromMetadata(user, profile);
+
+      authUser = {
+        id: user.id,
+        email: user.email || profile.email || '',
+        role: profile.role,
+        status: profile.status,
+        profile,
+        profileLoaded: true
+      };
+      supabaseAuthUser = user;
+      activeAuthUserId = user.id;
+
+      if (profile.status === 'rejected' || profile.status === 'disabled') {
+        showOnly('welcome');
+        authMessage(profile.status === 'rejected'
+          ? 'Je registratie is afgewezen. Neem contact op met de ADL2000-beheerder.'
+          : 'Je ADL2000-account is uitgeschakeld. Neem contact op met de beheerder.', 'error');
+        return;
+      }
+
+      if (profile.status !== 'approved') {
+        showOnly('welcome');
+        authMessage('Je e-mailadres is gekoppeld. Je registratie wacht nog op goedkeuring door de ADL2000-beheerder.', 'loading');
+        addApprovalRefreshButton();
+        return;
+      }
+
+      await registerSupabaseDevice();
+
+      if (profile.role === 'admin') {
+        // Beheerder heeft bewust geen ADL-spelerkoppeling.
+        currentPlayer = loadSavedPlayer();
+        adminReturnScreen = 'home';
+        updateAdminMenuVisibility();
+        headerSubtitle.textContent = currentPlayer
+          ? `${currentPlayer.team} · Afdeling ${currentPlayer.afdeling}`
+          : 'Beheer ADL2000';
+        await loadPendingAccounts();
+        showOnly('admin');
+        return;
+      }
+
+      if (profile.role !== 'player' || !profile.player_id) {
+        showOnly('welcome');
+        authMessage('Je account heeft nog geen ADL-spelerkoppeling. Neem contact op met de beheerder.', 'error');
+        return;
+      }
+
+      currentPlayer = {
+        id: String(profile.player_id),
+        naam: profile.player_name || profile.display_name || 'ADL-speler',
+        team: profile.team_name || '',
+        afdeling: profile.division || '',
+        tsp: '–'
+      };
+
+      // Verrijk de opgeslagen koppeling met de actuele gegevens uit de officiële ADL-bron.
+      try {
+        const response = await fetch(`${API_URL}/?type=spelers`, { cache: 'no-store' });
+        if (response.ok) {
+          const data = await response.json();
+          const found = (Array.isArray(data.spelers) ? data.spelers : [])
+            .find(player => String(player.id) === String(profile.player_id));
+          if (found) currentPlayer = found;
+        }
+      } catch (error) {
+        console.warn('Actuele ADL-spelersgegevens konden niet worden opgehaald:', error);
+      }
+
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(currentPlayer));
+      overviewCache = {};
+      calendarCache = {};
+      updateAdminMenuVisibility();
+      fillPlayerData();
+      await showMainScreen('home');
+      startInboxRealtime();
+    } catch (error) {
+      console.error('Supabase-authenticatie:', error);
+      showOnly('welcome');
+      authMessage(error.message || 'Aanmelden is niet gelukt.', 'error');
+      if (/maximaal twee toestellen/i.test(error.message || '')) {
+        await supabaseClient.auth.signOut();
+      }
+    }
+  })();
+
+  try {
+    await authProcessingPromise;
+  } finally {
+    authProcessingPromise = null;
+    authProcessingUserId = null;
+  }
+}
+
+function addApprovalRefreshButton() {
+  const box = document.getElementById('authStatus');
+  if (!box || document.getElementById('refreshApprovalButton')) return;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.id = 'refreshApprovalButton';
+  button.className = 'secondary-button';
+  button.textContent = 'Goedkeuringsstatus controleren';
+  button.style.marginTop = '12px';
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    try {
+      const { data, error } = await supabaseClient.auth.getUser();
+      if (error) throw error;
+      await processSupabaseUser(data.user, true);
+    } catch (error) {
+      authMessage(error.message, 'error');
+    } finally {
+      button.disabled = false;
+    }
+  });
+  box.appendChild(button);
+}
+
+function resetAuthenticatedState() {
+  authUser = null;
+  supabaseAuthUser = null;
+  activeAuthUserId = null;
+  currentPlayer = null;
+  liveMessageConversations = [];
+  activeMessageConversation = null;
+  if (activeMessageChannel) supabaseClient?.removeChannel(activeMessageChannel);
+  if (inboxMessageChannel) supabaseClient?.removeChannel(inboxMessageChannel);
+  activeMessageChannel = null;
+  inboxMessageChannel = null;
+  updateAdminMenuVisibility();
+  overviewCache = {};
+  calendarCache = {};
+  headerSubtitle.textContent = '';
+}
+
+async function enterAuthenticatedApp(user) {
+  // Compatibility wrapper for the existing navigation code.
+  await processSupabaseUser(user, true);
+}
+
+function updateAdminMenuVisibility() {
+  const button = document.getElementById('adminDashboardButton');
+  if (button) button.hidden = authUser?.role !== 'admin';
+}
+
+async function continueToNormalApp() {
+  if (authUser?.role !== 'admin') return;
+  if (!currentPlayer) {
+    await openPlayerSelect('admin-context');
+    return;
+  }
+  fillPlayerData();
+  await showMainScreen(adminReturnScreen || 'home');
+}
+
+async function openAdminDashboard(returnScreen = 'home') {
+  if (authUser?.role !== 'admin') return;
+  adminReturnScreen = returnScreen;
+  updateAdminMenuVisibility();
+  showOnly('admin');
+  await loadPendingAccounts();
+}
+
+function showRegistrationForm() {
+  document.getElementById('loginForm').hidden = true;
+  document.getElementById('registerForm').hidden = false;
+  authMessage('Vul je gebruikersnaam, e-mailadres en wachtwoord in en kies jouw ADL-speler.');
+  loadAvailableRegisterPlayers();
+}
+
+function showLoginForm() {
+  document.getElementById('registerForm').hidden = true;
+  document.getElementById('passwordRecoveryForm').hidden = true;
+  document.getElementById('loginForm').hidden = false;
+  selectedRegisterPlayer = null;
+  document.getElementById('registerForm').reset();
+  document.getElementById('selectedRegisterPlayer').hidden = true;
+  authMessage('Meld je aan met je e-mailadres en wachtwoord.');
+}
+
+async function loadAvailableRegisterPlayers() {
+  const status = document.getElementById('registerPlayerStatus');
+  const resultsBox = document.getElementById('registerPlayerResults');
+  const selectedBox = document.getElementById('selectedRegisterPlayer');
+  const searchInput = document.getElementById('registerPlayerSearch');
+
+  status.textContent = 'Beschikbare ADL-spelers laden...';
+  resultsBox.innerHTML = '';
+  selectedRegisterPlayer = null;
+  selectedBox.hidden = true;
+
+  try {
+    const [playersResponse, claimedResponse] = await Promise.all([
+      fetch(`${API_URL}/?type=spelers`, { cache: 'no-store' }),
+      supabaseClient.rpc('get_claimed_player_ids')
+    ]);
+    if (!playersResponse.ok) throw new Error(`ADL-spelers konden niet geladen worden (HTTP ${playersResponse.status}).`);
+    if (claimedResponse.error) throw claimedResponse.error;
+    const playerData = await playersResponse.json();
+    const allPlayers = Array.isArray(playerData.spelers) ? playerData.spelers : [];
+    const claimedIds = new Set((claimedResponse.data || []).map(row => String(row.player_id)));
+    availableRegisterPlayers = allPlayers.filter(player => !claimedIds.has(String(player.id)));
+
+    const oldProfile = loadSavedPlayer();
+    const oldPlayerId = oldProfile?.id == null ? '' : String(oldProfile.id);
+    const matchingOldPlayer = oldPlayerId
+      ? availableRegisterPlayers.find(player => String(player.id) === oldPlayerId)
+      : null;
+
+    if (matchingOldPlayer) {
+      selectedRegisterPlayer = matchingOldPlayer;
+      selectedBox.textContent = `We vonden je vorige ADL2000-profiel op dit toestel: ${matchingOldPlayer.naam} · ${matchingOldPlayer.team} · Afdeling ${matchingOldPlayer.afdeling}. Dit profiel is alvast geselecteerd. Wil je een andere speler kiezen? Zoek hieronder een andere naam.`;
+      selectedBox.hidden = false;
+      status.textContent = 'Je vorige spelerskeuze is herkend. Controleer of dit jouw profiel is.';
+      searchInput.value = '';
+      return;
+    }
+
+    status.textContent = oldPlayerId
+      ? 'Je vorige spelerskeuze is niet meer beschikbaar. Zoek hieronder jouw speler.'
+      : `${availableRegisterPlayers.length} spelers beschikbaar. Zoek jouw naam.`;
+    renderRegisterPlayerResults();
+  } catch (error) {
+    status.textContent = `Spelers konden niet geladen worden: ${error.message}`;
+  }
+}
+
+function renderRegisterPlayerResults() {
+  const input = document.getElementById('registerPlayerSearch');
+  const resultsBox = document.getElementById('registerPlayerResults');
+  const status = document.getElementById('registerPlayerStatus');
+  if (!input || !resultsBox || !status) return;
+  resultsBox.innerHTML = '';
+  const term = normalize(input.value.trim());
+  if (term.length < 2) {
+    if (availableRegisterPlayers.length) status.textContent = 'Typ minstens 2 letters om jouw speler te zoeken.';
+    return;
+  }
+  const results = availableRegisterPlayers.filter(player =>
+    normalize(`${player.naam} ${player.team} ${player.afdeling}`).includes(term)
+  ).slice(0, 25);
+  status.textContent = results.length ? `${results.length} resultaat/resultaten` : 'Geen beschikbare speler gevonden.';
+  results.forEach(player => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'player-result';
+    button.innerHTML = `<span class="player-result-name">${esc(player.naam)}</span><span class="player-result-info">${esc(player.team)} · Afdeling ${esc(player.afdeling)} · TSP ${esc(player.tsp)}</span>`;
+    button.addEventListener('click', () => {
+      selectedRegisterPlayer = player;
+      const selected = document.getElementById('selectedRegisterPlayer');
+      selected.textContent = `Gekozen speler: ${player.naam} · ${player.team} · Afdeling ${player.afdeling}`;
+      selected.hidden = false;
+      status.textContent = 'Speler geselecteerd. Je kunt je registratie aanvragen.';
+      resultsBox.innerHTML = '';
+    });
+    resultsBox.appendChild(button);
+  });
+}
+
+async function handleRegistration(event) {
+  event.preventDefault();
+  const button = document.getElementById('registerButton');
+  const username = document.getElementById('registerUsername').value.trim();
+  const email = document.getElementById('registerEmail').value.trim().toLowerCase();
+  const password = document.getElementById('registerPassword').value;
+
+  if (!username || username.length < 3) {
+    authMessage('Je gebruikersnaam moet minstens 3 tekens bevatten.', 'error');
+    return;
+  }
+  if (!email) {
+    authMessage('Een e-mailadres is verplicht. Je gebruikt dit om later aan te melden.', 'error');
+    return;
+  }
+  if (!selectedRegisterPlayer) {
+    authMessage('Selecteer eerst jouw ADL-speler uit de lijst.', 'error');
+    return;
+  }
+  if (password.length < 10) {
+    authMessage('Je wachtwoord moet minstens 10 tekens bevatten.', 'error');
+    return;
+  }
+
+  button.disabled = true;
+  button.textContent = 'Aanvraag versturen...';
+  authMessage('Je account wordt aangemaakt...', 'loading');
+  try {
+    const { data, error } = await supabaseClient.auth.signUp({
+      email,
+      password,
+      options: {
+        data: {
+          display_name: username,
+          adl_player: {
+            id: String(selectedRegisterPlayer.id),
+            naam: selectedRegisterPlayer.naam,
+            team: selectedRegisterPlayer.team,
+            afdeling: selectedRegisterPlayer.afdeling
+          }
+        },
+        emailRedirectTo: window.location.origin + window.location.pathname
+      }
+    });
+    if (error) throw error;
+
+    document.getElementById('registerForm').reset();
+    const selectedName = selectedRegisterPlayer.naam;
+    selectedRegisterPlayer = null;
+    document.getElementById('selectedRegisterPlayer').hidden = true;
+
+    if (data.session && data.user) {
+      await processSupabaseUser(data.user, true);
+      if (authUser?.status === 'pending') {
+        authMessage(`Je account voor ${selectedName} is aangemaakt en wacht op goedkeuring door de beheerder.`, 'loading');
+        addApprovalRefreshButton();
+      }
+    } else {
+      showLoginForm();
+      authMessage('Je account is aangemaakt. Open eerst de bevestigingsmail van Supabase. Daarna kun je aanmelden met je e-mailadres en wachtwoord; je spelerskeuze wordt automatisch gekoppeld.', 'success');
+    }
+  } catch (error) {
+    authMessage(supabaseAuthErrorMessage(error), 'error');
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Registratie aanvragen';
+  }
+}
+
+async function loadPendingAccounts() {
+  const list = document.getElementById('pendingAccounts');
+  if (!list || !supabaseClient || authUser?.role !== 'admin') return;
+  list.innerHTML = '';
+  adminMessage('Openstaande registraties laden...', 'loading');
+  try {
+    const { data, error } = await supabaseClient
+      .from('profiles')
+      .select('id,email,display_name,player_name,team_name,division,created_at')
+      .eq('role', 'player')
+      .eq('status', 'pending')
+      .order('created_at', { ascending: true });
+    if (error) throw error;
+    const accounts = data || [];
+    if (!accounts.length) {
+      adminMessage('Er zijn momenteel geen openstaande registraties.', 'success');
+      return;
+    }
+    adminMessage(`${accounts.length} registratie(s) wachten op goedkeuring.`);
+    accounts.forEach(account => {
+      const card = document.createElement('article');
+      card.className = 'admin-account-card';
+      const date = account.created_at ? new Date(account.created_at).toLocaleString('nl-BE') : '';
+      card.innerHTML = `<div class="admin-account-details"><strong>${esc(account.player_name || 'Speler nog niet gekoppeld')}</strong><span>${esc(account.team_name || '')} · Afdeling ${esc(account.division || '')}</span><small>Account: ${esc(account.display_name || 'Onbekend')} · ${esc(account.email || 'E-mail niet beschikbaar')}</small><small>Aangevraagd: ${esc(date)}</small></div><div class="admin-account-actions"><button class="approve-button" type="button" data-action="approve">Goedkeuren</button><button class="reject-button" type="button" data-action="reject">Afwijzen</button></div>`;
+      card.querySelectorAll('button[data-action]').forEach(actionButton => {
+        actionButton.addEventListener('click', () => reviewAccount(account.id, actionButton.dataset.action, actionButton));
+      });
+      list.appendChild(card);
+    });
+  } catch (error) {
+    adminMessage(error.message, 'error');
+  }
+}
+
+async function reviewAccount(userId, action, button) {
+  button.disabled = true;
+  try {
+    const status = action === 'approve' ? 'approved' : 'rejected';
+    const { error } = await supabaseClient.rpc('admin_set_user_status', {
+      p_user_id: userId,
+      p_status: status
+    });
+    if (error) throw error;
+    await loadPendingAccounts();
+  } catch (error) {
+    adminMessage(error.message, 'error');
+    button.disabled = false;
+  }
+}
+
+async function logOut() {
+  if (activeMessageChannel) await supabaseClient?.removeChannel(activeMessageChannel);
+  if (inboxMessageChannel) await supabaseClient?.removeChannel(inboxMessageChannel);
+  activeMessageChannel = null;
+  inboxMessageChannel = null;
+  try {
+    if (supabaseClient) {
+      const { error } = await supabaseClient.auth.signOut();
+      if (error) throw error;
+    }
+  } catch (error) {
+    console.warn('Afmelden bij Supabase lukte niet:', error);
+  }
+  resetAuthenticatedState();
+  showLoginForm();
+  authMessage('Je bent afgemeld.', 'success');
+  showOnly('welcome');
+}
+
 function showOnly(name) {
   Object.entries(screens).forEach(([key, element]) => {
-    element.hidden = key !== name;
+    if (element) element.hidden = key !== name;
   });
+
+  document.querySelector('.app')?.classList.toggle('auth-locked', name === 'welcome');
 
   bottomNav.hidden =
   ![
@@ -84,6 +765,7 @@ function showOnly(name) {
     'more',
     'records',
     'playerStats',
+    'tspChanges',
     'matchDetail',
     'teamDetail',
     'liveScores'
@@ -92,8 +774,20 @@ function showOnly(name) {
 
 
 async function showMainScreen(name) {
-  if (!currentPlayer) {
+  if (!authUser) {
     showOnly('welcome');
+    return;
+  }
+  if (!['player', 'admin'].includes(authUser.role)) {
+    showOnly('welcome');
+    return;
+  }
+  if (!currentPlayer) {
+    if (authUser.role === 'admin') {
+      await openPlayerSelect('admin-context');
+    } else {
+      showOnly('welcome');
+    }
     return;
   }
 
@@ -127,6 +821,10 @@ async function showMainScreen(name) {
     renderSeriesSelector();
   }
 
+  if (name === 'messages') {
+    await openMessagesScreen();
+  }
+
   window.scrollTo({
     top: 0,
     behavior: 'smooth'
@@ -140,10 +838,6 @@ function bindNavigation() {
       showMainScreen(button.dataset.nav);
     });
   });
-
-  document
-    .getElementById('startButton')
-    .addEventListener('click', () => openPlayerSelect('change'));
 
   document
     .getElementById('backButton')
@@ -174,14 +868,18 @@ async function openPlayerSelect(mode = 'change') {
     heading.textContent =
       mode === 'view'
         ? 'Speler zoeken'
-        : 'Kies je speler';
+        : mode === 'admin-context'
+          ? 'Kies een weergaveprofiel'
+          : 'Kies je speler';
   }
 
   if (description) {
     description.textContent =
       mode === 'view'
         ? 'Zoek een speler om zijn volledige profiel te bekijken.'
-        : 'Typ minstens twee letters van je naam.';
+        : mode === 'admin-context'
+          ? 'Kies een ADL-speler om de gewone app op dit toestel te bekijken. Dit koppelt je beheerdersaccount niet aan die speler.'
+          : 'Typ minstens twee letters van je naam.';
   }
 
   playerSearch.value = '';
@@ -1760,19 +2458,16 @@ function renderMatchday(matches) {
   const container = document.getElementById('matchdayContent');
   if (!container) return;
   container.innerHTML = '';
+
   if (!matches.length) {
     container.innerHTML = '<div class="empty-state"><strong>Geen uitslagen gevonden</strong><p>Voor deze speelweek zijn nog geen wedstrijden ingevuld.</p></div>';
     return;
   }
 
-  const leesGetal = value => {
-    if (value === null || value === undefined || value === '') return NaN;
-    return Number(String(value).replace(',', '.'));
-  };
-
   matches.forEach(match => {
     const card = document.createElement('article');
-    card.className = 'matchday-match matchday-table-card';
+    card.className = 'matchday-match matchday-readable-card';
+
     if (matchdayDivision === currentPlayer.afdeling &&
         (normalize(match.thuisploeg) === normalize(currentPlayer.team) ||
          normalize(match.uitploeg) === normalize(currentPlayer.team))) {
@@ -1780,77 +2475,104 @@ function renderMatchday(matches) {
     }
 
     const partijen = Array.isArray(match.partijen) ? match.partijen : [];
-    const rows = partijen.map(partij => {
-      const thuis = partij.thuis || {};
-      const uit = partij.uit || {};
-      const thuisGsp = leesGetal(thuis.gsp);
-      const uitGsp = leesGetal(uit.gsp);
-      const thuisTsp = leesGetal(thuis.tsp);
-      const uitTsp = leesGetal(uit.tsp);
-      const geldig = thuisTsp > 0 && uitTsp > 0 &&
-        Number.isFinite(thuisGsp) && Number.isFinite(uitGsp);
-      const thuisWint = geldig && thuisGsp >= thuisTsp && uitGsp < uitTsp;
-      const uitWint = geldig && uitGsp >= uitTsp && thuisGsp < thuisTsp;
-      const gelijk = geldig && thuisGsp >= thuisTsp && uitGsp >= uitTsp;
-      const kleurThuis = gelijk ? 'matchday-cell-draw' : thuisWint ? 'matchday-cell-win' : uitWint ? 'matchday-cell-loss' : '';
-      const kleurUit = gelijk ? 'matchday-cell-draw' : uitWint ? 'matchday-cell-win' : thuisWint ? 'matchday-cell-loss' : '';
-      const brt = partij.brt ?? '–';
-      return `
-        <tr>
-          <td>${esc(thuis.hr ?? '–')}</td>
-          <td>${formatMoyenne(thuis.moyenne)}</td>
-          <td class="matchday-name">${esc(thuis.naam || '–')}</td>
-          <td>${esc(thuis.tsp ?? '–')}</td>
-          <td>${formatStandNumber(thuis.ptn)}</td>
-          <td class="matchday-gsp-cell ${kleurThuis}">${esc(thuis.gsp ?? '–')}</td>
-          <td class="matchday-brt-cell">${esc(brt)}</td>
-          <td class="matchday-gsp-cell ${kleurUit}">${esc(uit.gsp ?? '–')}</td>
-          <td>${formatStandNumber(uit.ptn)}</td>
-          <td>${esc(uit.tsp ?? '–')}</td>
-          <td class="matchday-name">${esc(uit.naam || '–')}</td>
-          <td>${formatMoyenne(uit.moyenne)}</td>
-          <td>${esc(uit.hr ?? '–')}</td>
-        </tr>`;
-    }).join('');
+    const partijenHtml = partijen.length
+      ? partijen.map(renderReadablePlayerPair).join('')
+      : '<div class="matchday-no-parties">Nog geen individuele partijen ingevuld.</div>';
 
     card.innerHTML = `
-      <div class="matchday-table-scroll" tabindex="0" aria-label="Wedstrijdtabel, horizontaal verschuifbaar">
-        <table class="matchday-compact-table">
-          <colgroup>
-            <col class="matchday-col-hr"><col class="matchday-col-moy"><col class="matchday-col-name">
-            <col class="matchday-col-tsp"><col class="matchday-col-ptn"><col class="matchday-col-gsp">
-            <col class="matchday-col-brt"><col class="matchday-col-gsp"><col class="matchday-col-ptn">
-            <col class="matchday-col-tsp"><col class="matchday-col-name"><col class="matchday-col-moy"><col class="matchday-col-hr">
-          </colgroup>
-          <thead>
-            <tr class="matchday-table-teams">
-              <th colspan="5" class="matchday-team-home">${esc(match.thuisploeg)}</th>
-              <th class="matchday-team-score">${esc(match.thuisPunten ?? '–')}</th>
-              <th class="matchday-match-id"></th>
-              <th class="matchday-team-score">${esc(match.uitPunten ?? '–')}</th>
-              <th colspan="5" class="matchday-team-away">${esc(match.uitploeg)}</th>
-            </tr>
-            <tr class="matchday-table-labels">
-              <th>HR</th><th>MOY</th><th>NAAM</th><th>TSP</th><th>PTN</th><th>GSP</th>
-              <th>BRT</th><th>GSP</th><th>PTN</th><th>TSP</th><th>NAAM</th><th>MOY</th><th>HR</th>
-            </tr>
-          </thead>
-          <tbody>${rows || '<tr><td colspan="13">Nog geen individuele partijen ingevuld.</td></tr>'}</tbody>
-        </table>
+      <div class="matchday-readable-header">
+        <strong class="matchday-readable-team home">${esc(match.thuisploeg || 'Thuisploeg')}</strong>
+        <div class="matchday-readable-score"><span>${esc(match.thuisPunten ?? '–')}</span><small>–</small><span>${esc(match.uitPunten ?? '–')}</span></div>
+        <strong class="matchday-readable-team away">${esc(match.uitploeg || 'Uitploeg')}</strong>
       </div>
-      <button class="matchday-detail-link" type="button">Bekijk wedstrijddetails ›</button>
+      <div class="matchday-readable-body">
+        ${partijenHtml}
+      </div>
+      ${match.ontmoetingId ? '<button class="matchday-detail-link" type="button">Bekijk wedstrijddetails ›</button>' : ''}
     `;
+
     const button = card.querySelector('.matchday-detail-link');
-    if (match.ontmoetingId) {
+    if (button && match.ontmoetingId) {
       button.addEventListener('click', () => openMatchDetail(
         matchdayDivision, matchdayWeek, match.ontmoetingId, 'matchday'
       ));
-    } else {
-      button.hidden = true;
     }
     container.appendChild(card);
-    pasMatchdayTabelAanSchermAan(card);
   });
+}
+
+function renderReadablePlayerPair(partij) {
+  const thuis = partij?.thuis || {};
+  const uit = partij?.uit || {};
+  const number = value => {
+    if (value === null || value === undefined || value === '') return NaN;
+    return Number(String(value).replace(',', '.'));
+  };
+
+  const thuisTsp = number(thuis.tsp);
+  const uitTsp = number(uit.tsp);
+  const thuisGsp = number(thuis.gsp);
+  const uitGsp = number(uit.gsp);
+  const geldig = Number.isFinite(thuisTsp) && Number.isFinite(uitTsp) &&
+    thuisTsp > 0 && uitTsp > 0 && Number.isFinite(thuisGsp) && Number.isFinite(uitGsp);
+  const thuisWint = geldig && thuisGsp >= thuisTsp && uitGsp < uitTsp;
+  const uitWint = geldig && uitGsp >= uitTsp && thuisGsp < thuisTsp;
+  const gelijk = geldig && thuisGsp >= thuisTsp && uitGsp >= uitTsp;
+  const thuisClass = gelijk ? 'draw' : thuisWint ? 'win' : uitWint ? 'loss' : '';
+  const uitClass = gelijk ? 'draw' : uitWint ? 'win' : thuisWint ? 'loss' : '';
+
+  const formatStat = value => value === null || value === undefined || value === ''
+    ? '–'
+    : String(value);
+  const formatAverage = value => Number.isFinite(number(value))
+    ? formatMoyenne(value)
+    : '–';
+
+  // De cijfers blijven naast elkaar zoals in de vroegere tabel,
+  // maar staan nu onder de namen. De beurten (BRT) zijn gemeenschappelijk
+  // en staan centraal tussen beide spelers.
+  const thuisStats = [
+    { label: 'HR', value: formatStat(thuis.hr) },
+    { label: 'MOY', value: formatAverage(thuis.moyenne) },
+    { label: 'TSP', value: formatStat(thuis.tsp) },
+    { label: 'PTN', value: formatStat(thuis.ptn) },
+    { label: 'GSP', value: formatStat(thuis.gsp), resultClass: thuisClass }
+  ];
+  const uitStats = [
+    { label: 'GSP', value: formatStat(uit.gsp), resultClass: uitClass },
+    { label: 'PTN', value: formatStat(uit.ptn) },
+    { label: 'TSP', value: formatStat(uit.tsp) },
+    { label: 'MOY', value: formatAverage(uit.moyenne) },
+    { label: 'HR', value: formatStat(uit.hr) }
+  ];
+
+  const renderSideStats = (items, side) => `
+    <div class="matchday-player-stats-grid ${side}" aria-label="Statistieken ${side === 'home' ? 'thuis' : 'uit'}">
+      ${items.map(item => `
+        <div class="matchday-player-stat ${item.resultClass || ''}">
+          <small>${item.label}</small>
+          <strong>${esc(item.value)}</strong>
+        </div>
+      `).join('')}
+    </div>
+  `;
+
+  return `
+    <article class="matchday-player-pair">
+      <div class="matchday-player-pair-heading">
+        <strong class="matchday-player-side-name">${esc(thuis.naam || '–')}</strong>
+        <strong class="matchday-player-side-name away">${esc(uit.naam || '–')}</strong>
+      </div>
+      <div class="matchday-player-pair-stats">
+        ${renderSideStats(thuisStats, 'home')}
+        <div class="matchday-brt-column" aria-label="Gemeenschappelijk aantal beurten">
+          <small>BEURTEN</small>
+          <strong>${esc(partij?.brt ?? '–')}</strong>
+        </div>
+        ${renderSideStats(uitStats, 'away')}
+      </div>
+    </article>
+  `;
 }
 
 function formatDate(value) {
@@ -2299,12 +3021,42 @@ function renderKvaFaseWedstrijden(fase) {
             `
           : ''
       }
+      ${heeftUitslag ? '<button class="kva-result-detail-button" type="button">Bekijk resultaat en details ›</button>' : ''}
     `;
 
+    const detailButton = card.querySelector('.kva-result-detail-button');
+    if (detailButton) {
+      detailButton.addEventListener('click', () => {
+        renderKvaMatchDetails(match, container, () => renderKvaFaseWedstrijden(fase));
+      });
+    }
     container.appendChild(card);
   });
 }
 
+
+function renderKvaMatchDetails(match, container, backAction) {
+  const partijen = Array.isArray(match.partijen) ? match.partijen : [];
+  container.innerHTML = `
+    <div class="kva-match-detail-screen">
+      <button class="text-button kva-match-detail-back" type="button">← Terug naar wedstrijden</button>
+      <div class="kva-match-detail-score-card">
+        <span class="eyebrow">KVA · WEDSTRIJDRESULTAAT</span>
+        <div class="kva-match-detail-date">${formatKvaDate(match.datum)}</div>
+        <div class="kva-match-detail-teams">
+          <strong>${esc(match.thuisploeg || 'Thuisploeg')}</strong>
+          <div class="kva-match-detail-score"><span>${esc(match.thuisPunten ?? '–')}</span><small>–</small><span>${esc(match.uitPunten ?? '–')}</span></div>
+          <strong>${esc(match.uitploeg || 'Uitploeg')}</strong>
+        </div>
+        ${match.lokaal ? `<p class="muted">${esc(match.lokaal)}${match.gemeente ? ` · ${esc(match.gemeente)}` : ''}</p>` : ''}
+      </div>
+      <h3 class="kva-match-detail-heading">Individuele partijen</h3>
+      ${partijen.length ? partijen.map(renderReadablePlayerPair).join('') : '<div class="empty-state"><strong>Geen individuele details beschikbaar</strong><p>ADL2000 heeft voor deze wedstrijd nog geen individuele partijgegevens gepubliceerd.</p></div>'}
+    </div>
+  `;
+  container.querySelector('.kva-match-detail-back')?.addEventListener('click', backAction);
+  container.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
 
 function kvaDatumNaarAppSorteerWaarde(value) {
   const text =
@@ -2759,8 +3511,15 @@ function renderKvaCalendar(poule) {
             `
           : ''
       }
+      ${heeftUitslag ? '<button class="kva-result-detail-button" type="button">Bekijk resultaat en details ›</button>' : ''}
     `;
 
+    const detailButton = card.querySelector('.kva-result-detail-button');
+    if (detailButton) {
+      detailButton.addEventListener('click', () => {
+        renderKvaMatchDetails(match, container, () => renderKvaCalendar(poule));
+      });
+    }
     container.appendChild(card);
   });
 }
@@ -4678,6 +5437,25 @@ function formatMoyenne(value) {
 
 
 function bindMoreMenu() {
+  const tspChangesButton = document.getElementById('tspChangesButton');
+  if (tspChangesButton) {
+    tspChangesButton.addEventListener('click', openTspChanges);
+  }
+
+  const tspChangesBackButton = document.getElementById('tspChangesBackButton');
+  if (tspChangesBackButton) {
+    tspChangesBackButton.addEventListener('click', () => showMainScreen('more'));
+  }
+
+  document.getElementById('tspChangesSearch')?.addEventListener('input', renderTspChanges);
+  document.getElementById('tspChangesDivision')?.addEventListener('change', renderTspChanges);
+  document.getElementById('tspChangesRefreshButton')?.addEventListener('click', () => loadTspChanges(true));
+
+  const adminDashboardButton = document.getElementById('adminDashboardButton');
+  if (adminDashboardButton) {
+    adminDashboardButton.addEventListener('click', () => openAdminDashboard('more'));
+  }
+
   searchOtherPlayer.addEventListener(
     'click',
     () => openPlayerSelect('view')
@@ -4746,21 +5524,7 @@ if (venuesBackButton) {
   );
 }
 
-  changePlayer.addEventListener(
-    'click',
-    () => {
-      localStorage.removeItem(
-        STORAGE_KEY
-      );
-
-      currentPlayer = null;
-
-      headerSubtitle.textContent =
-        'Competitieoverzicht';
-
-      openPlayerSelect('change');
-    }
-  );
+  changePlayer.addEventListener('click', logOut);
 
   document
     .querySelectorAll('[data-coming]')
@@ -4774,6 +5538,799 @@ if (venuesBackButton) {
         }
       );
     });
+}
+
+async function openTspChanges() {
+  showOnly('tspChanges');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (!tspChangesLoaded) {
+    await loadTspChanges();
+  } else {
+    renderTspChanges();
+  }
+}
+
+async function loadTspChanges(force = false) {
+  const status = document.getElementById('tspChangesStatus');
+  const list = document.getElementById('tspChangesList');
+  const summary = document.getElementById('tspChangesSummary');
+  const refreshButton = document.getElementById('tspChangesRefreshButton');
+
+  if (tspChangesLoading) return;
+  if (tspChangesLoaded && !force) {
+    renderTspChanges();
+    return;
+  }
+
+  tspChangesLoading = true;
+  if (refreshButton) {
+    refreshButton.disabled = true;
+    refreshButton.textContent = 'Laden...';
+  }
+  if (status) status.textContent = 'Officiële TSP-wijzigingen ophalen bij ADL2000...';
+  if (summary) summary.textContent = '';
+  if (list) {
+    list.innerHTML = '<div class="empty-state"><strong>Wijzigingen worden geladen...</strong><span>De gegevens worden rechtstreeks bij ADL2000 opgehaald.</span></div>';
+  }
+
+  try {
+    const response = await fetch(
+      `${API_URL}/?type=wijziging-tsp&seizoen_id=9`,
+      { cache: 'no-store' }
+    );
+    const data = await response.json();
+    if (!response.ok || data.error) {
+      throw new Error(data.message || `ADL2000 gaf HTTP ${response.status}.`);
+    }
+
+    tspChangesItems = Array.isArray(data.wijzigingen) ? data.wijzigingen : [];
+    tspChangesLoaded = true;
+    renderTspChanges();
+    if (status) {
+      status.textContent = `Bijgewerkt vanuit ADL2000 · Seizoen ${data.seizoen || '2026-27'}.`;
+    }
+  } catch (error) {
+    console.error('TSP-wijzigingen konden niet geladen worden:', error);
+    if (list) {
+      list.innerHTML = `<div class="empty-state"><strong>Wijzigingen konden niet geladen worden</strong><span>${esc(error.message || 'Controleer je internetverbinding en probeer opnieuw.')}</span></div>`;
+    }
+    if (status) status.textContent = 'Gebruik Vernieuwen om opnieuw te proberen of open de officiële ADL-pagina.';
+  } finally {
+    tspChangesLoading = false;
+    if (refreshButton) {
+      refreshButton.disabled = false;
+      refreshButton.textContent = 'Vernieuwen';
+    }
+  }
+}
+
+function renderTspChanges() {
+  const list = document.getElementById('tspChangesList');
+  const summary = document.getElementById('tspChangesSummary');
+  const searchInput = document.getElementById('tspChangesSearch');
+  const divisionSelect = document.getElementById('tspChangesDivision');
+  if (!list) return;
+
+  const query = normalize(searchInput?.value || '').trim();
+  const division = String(divisionSelect?.value || '').trim().toUpperCase();
+
+  const filtered = tspChangesItems.filter(item => {
+    if (division && String(item.afdeling || '').toUpperCase() !== division) return false;
+    if (!query) return true;
+    const haystack = normalize([
+      item.spelerNaam, item.ploeg, item.opmerking, item.statuut,
+      item.afdeling, item.spelerId, item.tspOud, item.tspNieuw
+    ].join(' '));
+    return haystack.includes(query);
+  });
+
+  if (summary) {
+    summary.textContent = `${filtered.length} van ${tspChangesItems.length} TSP-wijzigingen`;
+  }
+
+  if (!filtered.length) {
+    list.innerHTML = `<div class="empty-state"><strong>${tspChangesItems.length ? 'Geen wijzigingen gevonden' : 'Geen TSP-wijzigingen beschikbaar'}</strong><span>${tspChangesItems.length ? 'Pas je zoekterm of afdelingsfilter aan.' : 'Er zijn momenteel geen gegevens teruggekomen van ADL2000.'}</span></div>`;
+    return;
+  }
+
+  list.innerHTML = filtered.map((item, index) => {
+    const oldValue = Number(item.tspOud);
+    const newValue = Number(item.tspNieuw);
+    const changeClass = Number.isFinite(oldValue) && Number.isFinite(newValue)
+      ? (newValue > oldValue ? 'is-increase' : newValue < oldValue ? 'is-decrease' : 'is-same')
+      : 'is-same';
+    const arrow = changeClass === 'is-increase' ? '↑' : changeClass === 'is-decrease' ? '↓' : '→';
+    const date = formatTspChangeDate(item.datum);
+    const playerId = String(item.spelerId || '');
+
+    return `
+      <article class="tsp-change-card">
+        <div class="tsp-change-card-head">
+          <div class="tsp-change-player-wrap">
+            <button class="tsp-change-player" type="button" data-tsp-player-id="${esc(playerId)}" data-tsp-player-name="${esc(item.spelerNaam || '')}" data-tsp-player-team="${esc(item.ploeg || '')}" data-tsp-player-division="${esc(item.afdeling || '')}">
+              ${esc(item.spelerNaam || 'Onbekende speler')}
+            </button>
+            <span class="tsp-change-team">${esc(item.ploeg || 'Ploeg niet vermeld')}</span>
+          </div>
+          <span class="tsp-change-position">${index + 1}</span>
+        </div>
+        <div class="tsp-change-values ${changeClass}">
+          <div class="tsp-change-value">
+            <span>Oude TSP</span>
+            <strong>${esc(item.tspOud ?? '–')}</strong>
+          </div>
+          <span class="tsp-change-arrow" aria-hidden="true">${arrow}</span>
+          <div class="tsp-change-value tsp-change-value-new">
+            <span>Nieuwe TSP</span>
+            <strong>${esc(item.tspNieuw ?? '–')}</strong>
+          </div>
+        </div>
+        <div class="tsp-change-meta">
+          <span>${esc(date || 'Datum onbekend')}</span>
+          <span>Afdeling ${esc(item.afdeling || '–')}</span>
+          <span>Statuut: ${esc(item.statuut || '–')}</span>
+          ${playerId ? `<span>ADL-ID ${esc(playerId)}</span>` : ''}
+        </div>
+        ${item.opmerking ? `<p class="tsp-change-comment">${esc(item.opmerking)}</p>` : ''}
+      </article>
+    `;
+  }).join('');
+
+  list.querySelectorAll('[data-tsp-player-id]').forEach(button => {
+    button.addEventListener('click', () => {
+      const id = button.dataset.tspPlayerId;
+      if (!id) return;
+      openOtherPlayerStats({
+        id,
+        naam: button.dataset.tspPlayerName || 'ADL-speler',
+        team: button.dataset.tspPlayerTeam || '',
+        afdeling: button.dataset.tspPlayerDivision || '',
+        tsp: '–'
+      });
+    });
+  });
+}
+
+function formatTspChangeDate(value) {
+  const text = String(value ?? '').trim();
+  const match = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return text;
+  const months = ['', 'jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
+  return `${match[3]} ${months[Number(match[2])] || match[2]} ${match[1]}`;
+}
+
+/* =========================================================
+   BERICHTEN - ECHTE SUPABASE-BERICHTENDIENST
+   ========================================================= */
+
+function bindMessagingControls() {
+  document.getElementById('homeMessagesButton')?.addEventListener('click', () => showMainScreen('messages'));
+  document.getElementById('messagesBackButton')?.addEventListener('click', () => showMainScreen('home'));
+  document.getElementById('messagesNotificationSettingsButton')?.addEventListener('click', openMessageNotificationSettings);
+  document.getElementById('messageSettingsBackButton')?.addEventListener('click', () => showOnly('messages'));
+  document.getElementById('requestPushPermissionButton')?.addEventListener('click', requestMessagePushPermission);
+  document.getElementById('sendPushTestButton')?.addEventListener('click', sendPushTestNotification);
+  ['notifyDirectMessages', 'notifyTeamMessages', 'notifyMatchReminders', 'notifyMatchResults']
+    .forEach(id => document.getElementById(id)?.addEventListener('change', saveMessageNotificationPreferences));
+  document.getElementById('messageChatBackButton')?.addEventListener('click', async () => {
+    if (activeMessageChannel) await supabaseClient.removeChannel(activeMessageChannel);
+    activeMessageChannel = null;
+    activeMessageConversation = null;
+    await showMainScreen('messages');
+  });
+  document.getElementById('newMessageButton')?.addEventListener('click', async () => {
+    const panel = document.getElementById('newMessagePanel');
+    if (panel) {
+      panel.hidden = !panel.hidden;
+      if (!panel.hidden) {
+        const input = document.getElementById('messageContactSearch');
+        input?.focus();
+        await searchMessageContacts();
+      }
+    }
+  });
+  document.getElementById('closeNewMessageButton')?.addEventListener('click', () => {
+    const panel = document.getElementById('newMessagePanel');
+    if (panel) panel.hidden = true;
+  });
+  document.getElementById('messageContactSearch')?.addEventListener('input', () => {
+    clearTimeout(contactSearchTimer);
+    contactSearchTimer = setTimeout(searchMessageContacts, 250);
+  });
+  document.querySelectorAll('[data-message-filter]').forEach(button => {
+    button.addEventListener('click', () => {
+      messageActiveFilter = button.dataset.messageFilter || 'all';
+      document.querySelectorAll('[data-message-filter]').forEach(item => item.classList.toggle('active', item === button));
+      renderMessageConversationList();
+    });
+  });
+  document.getElementById('messageComposer')?.addEventListener('submit', sendSupabaseMessage);
+}
+
+async function openMessagesScreen() {
+  messageActiveFilter = 'all';
+  document.querySelectorAll('[data-message-filter]').forEach(button => {
+    button.classList.toggle('active', button.dataset.messageFilter === 'all');
+  });
+  const panel = document.getElementById('newMessagePanel');
+  if (panel) panel.hidden = true;
+  const status = document.getElementById('messageLiveStatus');
+  if (status) status.textContent = 'Je gesprekken worden geladen...';
+  await loadSupabaseConversationList();
+  startInboxRealtime();
+}
+
+async function loadSupabaseConversationList() {
+  const container = document.getElementById('messageConversationList');
+  if (!container || !authUser?.id) return;
+  container.innerHTML = '<div class="message-empty-state"><strong>Gesprekken laden...</strong><p>Even geduld.</p></div>';
+  try {
+    const { data: memberships, error: memberError } = await supabaseClient
+      .from('conversation_members')
+      .select('conversation_id,last_read_at')
+      .eq('user_id', authUser.id);
+    if (memberError) throw memberError;
+
+    const ids = (memberships || []).map(row => row.conversation_id);
+    if (!ids.length) {
+      liveMessageConversations = [];
+      renderMessageConversationList();
+      const status = document.getElementById('messageLiveStatus');
+      if (status) status.textContent = 'Je hebt nog geen gesprekken. Start een persoonlijk gesprek of wacht tot je teamgroep is aangemaakt na goedkeuring.';
+      return;
+    }
+
+    const [{ data: conversations, error: conversationError }, { data: participants, error: participantError }] = await Promise.all([
+      supabaseClient.from('conversations').select('id,kind,title,created_at').in('id', ids),
+      supabaseClient.from('conversation_members').select('conversation_id,user_id').in('conversation_id', ids)
+    ]);
+    if (conversationError) throw conversationError;
+    if (participantError) throw participantError;
+
+    const otherIds = [...new Set((participants || []).filter(row => row.user_id !== authUser.id).map(row => row.user_id))];
+    let profileMap = new Map();
+    if (otherIds.length) {
+      const { data: profiles, error: profilesError } = await supabaseClient
+        .from('profiles')
+        .select('id,display_name,player_name,team_name')
+        .in('id', otherIds);
+      if (profilesError) throw profilesError;
+      profileMap = new Map((profiles || []).map(profile => [profile.id, profile]));
+    }
+
+    const rows = await Promise.all((conversations || []).map(async conversation => {
+      const membership = memberships.find(row => row.conversation_id === conversation.id);
+      const conversationParticipants = (participants || []).filter(row => row.conversation_id === conversation.id);
+      const other = conversationParticipants
+        .filter(row => row.user_id !== authUser.id)
+        .map(row => profileMap.get(row.user_id))
+        .filter(Boolean)[0];
+      const { data: latestMessages, error: lastError } = await supabaseClient
+        .from('messages')
+        .select('id,body,sender_id,created_at')
+        .eq('conversation_id', conversation.id)
+        .is('deleted_at', null)
+        .order('created_at', { ascending: false })
+        .limit(1);
+      if (lastError) throw lastError;
+      const latest = latestMessages?.[0] || null;
+      const team = conversation.kind === 'team';
+      const title = team
+        ? (conversation.title || 'Teamgroep')
+        : (other?.display_name || other?.player_name || 'Persoonlijk gesprek');
+      const lastRead = membership?.last_read_at ? new Date(membership.last_read_at).getTime() : 0;
+      const latestTime = latest?.created_at ? new Date(latest.created_at).getTime() : 0;
+      return {
+        id: conversation.id,
+        type: team ? 'team' : 'direct',
+        title,
+        subtitle: team ? 'Teamgroep' : (other?.team_name || 'Privégesprek'),
+        preview: latest?.body || 'Nog geen berichten',
+        time: latest?.created_at ? formatMessageTime(latest.created_at) : '',
+        unread: Boolean(latest && latest.sender_id !== authUser.id && latestTime > lastRead),
+        latestAt: latestTime
+      };
+    }));
+
+    liveMessageConversations = rows.sort((a, b) => b.latestAt - a.latestAt);
+    renderMessageConversationList();
+    const status = document.getElementById('messageLiveStatus');
+    if (status) status.textContent = `${rows.length} gesprek(ken) · realtime ingeschakeld`;
+  } catch (error) {
+    container.innerHTML = `<div class="message-empty-state"><strong>Gesprekken konden niet geladen worden</strong><p>${esc(error.message)}</p></div>`;
+    const status = document.getElementById('messageLiveStatus');
+    if (status) status.textContent = 'Controleer je Supabase-verbinding en toegangsregels.';
+  }
+}
+
+function renderMessageConversationList() {
+  const container = document.getElementById('messageConversationList');
+  if (!container) return;
+  const rows = liveMessageConversations.filter(conversation =>
+    messageActiveFilter === 'all' || conversation.type === messageActiveFilter
+  );
+  if (!rows.length) {
+    container.innerHTML = '<div class="message-empty-state"><strong>Nog geen gesprekken</strong><p>Start een persoonlijk gesprek. Je teamgroep verschijnt zodra de eerste goedgekeurde speler van je team is gekoppeld.</p></div>';
+    return;
+  }
+  container.innerHTML = rows.map(conversation => {
+    const initials = conversation.type === 'team' ? 'TE' : 'PB';
+    const typeLabel = conversation.type === 'team' ? 'TEAMGROEP' : 'PERSOONLIJK';
+    return `
+      <button class="message-conversation-card" type="button" data-open-live-chat="${esc(conversation.id)}">
+        <span class="message-avatar ${conversation.type === 'team' ? 'team' : ''}">${initials}</span>
+        <span class="message-conversation-main">
+          <span class="message-conversation-topline"><strong>${esc(conversation.title)}</strong><small>${esc(conversation.time)}</small></span>
+          <span class="message-conversation-label">${typeLabel}${conversation.unread ? ' · NIEUW' : ''}</span>
+          <span class="message-conversation-preview">${esc(conversation.preview)}</span>
+        </span>
+        <span class="message-card-chevron">›</span>
+      </button>`;
+  }).join('');
+  container.querySelectorAll('[data-open-live-chat]').forEach(button => {
+    button.addEventListener('click', () => openSupabaseConversation(button.dataset.openLiveChat));
+  });
+}
+
+async function searchMessageContacts() {
+  const input = document.getElementById('messageContactSearch');
+  const resultsBox = document.getElementById('messageContactResults');
+  if (!input || !resultsBox || !authUser?.id) return;
+  const term = normalize(input.value.trim());
+  resultsBox.innerHTML = '<p class="muted">Goedgekeurde ADL2000-gebruikers laden...</p>';
+  try {
+    const { data, error } = await supabaseClient
+      .from('profiles')
+      .select('id,display_name,player_name,team_name,division')
+      .eq('status', 'approved')
+      .eq('role', 'player')
+      .neq('id', authUser.id)
+      .order('display_name', { ascending: true })
+      .limit(250);
+    if (error) throw error;
+    const results = (data || []).filter(profile =>
+      !term || normalize(`${profile.display_name || ''} ${profile.player_name || ''} ${profile.team_name || ''}`).includes(term)
+    ).slice(0, 30);
+    if (!results.length) {
+      resultsBox.innerHTML = '<p class="muted">Geen goedgekeurde gebruiker gevonden.</p>';
+      return;
+    }
+    resultsBox.innerHTML = results.map(profile => `
+      <button class="player-result" type="button" data-contact-id="${esc(profile.id)}">
+        <span class="player-result-name">${esc(profile.player_name || profile.display_name || 'ADL2000-gebruiker')}</span>
+        <span class="player-result-info">${esc(profile.display_name || '')}${profile.team_name ? ` · ${esc(profile.team_name)}` : ''}</span>
+      </button>`).join('');
+    resultsBox.querySelectorAll('[data-contact-id]').forEach(button => {
+      button.addEventListener('click', () => createSupabaseDirectConversation(button.dataset.contactId));
+    });
+  } catch (error) {
+    resultsBox.innerHTML = `<p class="muted">Gebruikers konden niet geladen worden: ${esc(error.message)}</p>`;
+  }
+}
+
+async function createSupabaseDirectConversation(otherUserId) {
+  const resultsBox = document.getElementById('messageContactResults');
+  if (resultsBox) resultsBox.textContent = 'Privégesprek wordt geopend...';
+  try {
+    const { data, error } = await supabaseClient.rpc('create_direct_conversation', {
+      p_other_user_id: otherUserId
+    });
+    if (error) throw error;
+    const panel = document.getElementById('newMessagePanel');
+    if (panel) panel.hidden = true;
+    const input = document.getElementById('messageContactSearch');
+    if (input) input.value = '';
+    await loadSupabaseConversationList();
+    await openSupabaseConversation(data);
+  } catch (error) {
+    if (resultsBox) resultsBox.textContent = error.message;
+  }
+}
+
+async function openSupabaseConversation(conversationId) {
+  const conversation = liveMessageConversations.find(row => row.id === conversationId);
+  activeMessageConversation = conversation || { id: conversationId, type: 'direct', title: 'Gesprek', subtitle: 'ADL2000' };
+  const title = document.getElementById('messageChatTitle');
+  const subtitle = document.getElementById('messageChatSubtitle');
+  const avatar = document.getElementById('messageChatAvatar');
+  if (title) title.textContent = activeMessageConversation.title;
+  if (subtitle) subtitle.textContent = activeMessageConversation.subtitle || (activeMessageConversation.type === 'team' ? 'Teamgroep' : 'Privégesprek');
+  if (avatar) {
+    avatar.textContent = activeMessageConversation.type === 'team' ? 'TE' : 'PB';
+    avatar.classList.toggle('team', activeMessageConversation.type === 'team');
+  }
+  const status = document.getElementById('messageChatStatus');
+  if (status) status.textContent = 'Berichten laden...';
+  showOnly('messageChat');
+  await loadSupabaseMessages(conversationId);
+  await supabaseClient.rpc('mark_conversation_read', { p_conversation_id: conversationId });
+  if (activeMessageChannel) await supabaseClient.removeChannel(activeMessageChannel);
+  activeMessageChannel = supabaseClient
+    .channel(`adl2000-conversation-${conversationId}`)
+    .on('postgres_changes', {
+      event: 'INSERT', schema: 'public', table: 'messages',
+      filter: `conversation_id=eq.${conversationId}`
+    }, async payload => {
+      if (payload.new?.sender_id !== authUser?.id) {
+        await loadSupabaseMessages(conversationId);
+        await supabaseClient.rpc('mark_conversation_read', { p_conversation_id: conversationId });
+      }
+      await loadSupabaseConversationList();
+    })
+    .subscribe();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+async function loadSupabaseMessages(conversationId) {
+  const thread = document.getElementById('messageThread');
+  if (!thread) return;
+  thread.innerHTML = '<div class="message-system-row"><span>Berichten laden...</span></div>';
+  try {
+    const { data, error } = await supabaseClient
+      .from('messages')
+      .select('id,conversation_id,sender_id,body,created_at,profiles(display_name,player_name)')
+      .eq('conversation_id', conversationId)
+      .is('deleted_at', null)
+      .order('created_at', { ascending: true })
+      .limit(500);
+    if (error) throw error;
+    renderSupabaseMessageThread(data || []);
+    const status = document.getElementById('messageChatStatus');
+    if (status) status.textContent = 'Berichten worden live bijgewerkt.';
+  } catch (error) {
+    thread.innerHTML = `<div class="message-system-row"><span>${esc(error.message)}</span></div>`;
+    const status = document.getElementById('messageChatStatus');
+    if (status) status.textContent = 'Berichten konden niet geladen worden.';
+  }
+}
+
+function renderSupabaseMessageThread(messages) {
+  const thread = document.getElementById('messageThread');
+  if (!thread) return;
+  if (!messages.length) {
+    thread.innerHTML = '<div class="message-system-row"><span>Dit gesprek is gestart. Verstuur het eerste bericht.</span></div>';
+    return;
+  }
+  thread.innerHTML = messages.map(message => {
+    if (!message.sender_id) {
+      return `<div class="message-system-row"><span>${esc(message.body)}</span></div>`;
+    }
+    const own = message.sender_id === authUser?.id;
+    return `<div class="message-row ${own ? 'outgoing' : 'incoming'}"><div class="message-bubble">${!own ? `<small>${esc(message.profiles?.player_name || message.profiles?.display_name || 'ADL2000-gebruiker')}</small>` : ''}<p>${esc(message.body)}</p><time>${esc(formatMessageTime(message.created_at))}</time></div></div>`;
+  }).join('');
+  thread.scrollTop = thread.scrollHeight;
+}
+
+async function sendSupabaseMessage(event) {
+  event.preventDefault();
+  const input = document.getElementById('messageComposerInput');
+  const body = input?.value.trim();
+  if (!body || !activeMessageConversation || !authUser?.id) return;
+  const button = document.getElementById('sendMessageButton');
+  if (button) button.disabled = true;
+  try {
+    // Maak het bericht-ID vooraf aan zodat de Edge Function exact dit
+    // bericht kan valideren en niet op basis van 'het laatste bericht' hoeft te zoeken.
+    const messageId = crypto.randomUUID();
+    const { error } = await supabaseClient.from('messages').insert({
+      id: messageId,
+      conversation_id: activeMessageConversation.id,
+      sender_id: authUser.id,
+      body
+    });
+    if (error) throw error;
+
+    if (input) input.value = '';
+    const note = document.getElementById('messageComposerNote');
+    if (note) note.textContent = 'Bericht verzonden.';
+
+    // Pushmeldingen worden server-side verstuurd. Een fout in de pushdienst
+    // maakt het reeds opgeslagen chatbericht niet ongedaan.
+    supabaseClient.functions.invoke('send-message-push', {
+      body: { message_id: messageId }
+    }).then(({ data, error: pushError }) => {
+      if (pushError) {
+        console.warn('ADL2000 pushmelding voor bericht kon niet worden gestart:', pushError);
+      } else if (data?.failed > 0) {
+        console.warn('Een of meer ADL2000-pushmeldingen zijn niet afgeleverd:', data);
+      }
+    }).catch(error => {
+      console.warn('ADL2000 pushmelding voor bericht mislukt:', error);
+    });
+
+    await loadSupabaseMessages(activeMessageConversation.id);
+    await loadSupabaseConversationList();
+  } catch (error) {
+    const note = document.getElementById('messageComposerNote');
+    if (note) note.textContent = `Bericht kon niet worden verstuurd: ${error.message}`;
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+function startInboxRealtime() {
+  if (!supabaseClient || !authUser?.id || inboxMessageChannel) return;
+  inboxMessageChannel = supabaseClient
+    .channel(`adl2000-inbox-${authUser.id}`)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, async payload => {
+      await loadSupabaseConversationList();
+      if (activeMessageConversation?.id === payload.new?.conversation_id) {
+        await loadSupabaseMessages(activeMessageConversation.id);
+      }
+    })
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'conversation_members', filter: `user_id=eq.${authUser.id}` }, loadSupabaseConversationList)
+    .subscribe();
+}
+
+function formatMessageTime(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleString('nl-BE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
+
+const MESSAGE_NOTIFICATION_PREFS_KEY = 'adl2000MessageNotificationPrefs';
+
+function getMessageNotificationPreferences() {
+  const defaults = { direct: true, team: true, reminders: true, results: true };
+  try {
+    const saved = JSON.parse(localStorage.getItem(MESSAGE_NOTIFICATION_PREFS_KEY) || '{}');
+    return { ...defaults, ...saved };
+  } catch {
+    return defaults;
+  }
+}
+
+async function loadMessageNotificationPreferences() {
+  const defaults = getMessageNotificationPreferences();
+  if (!authUser?.id) return defaults;
+  const { data, error } = await supabaseClient
+    .from('notification_preferences')
+    .select('private_messages,team_messages,match_reminders,match_results')
+    .eq('user_id', authUser.id)
+    .maybeSingle();
+  if (error) throw error;
+  const preferences = data ? {
+    direct: data.private_messages,
+    team: data.team_messages,
+    reminders: data.match_reminders,
+    results: data.match_results
+  } : defaults;
+  localStorage.setItem(MESSAGE_NOTIFICATION_PREFS_KEY, JSON.stringify(preferences));
+  return preferences;
+}
+
+async function saveMessageNotificationPreferences() {
+  const preferences = {
+    direct: Boolean(document.getElementById('notifyDirectMessages')?.checked),
+    team: Boolean(document.getElementById('notifyTeamMessages')?.checked),
+    reminders: Boolean(document.getElementById('notifyMatchReminders')?.checked),
+    results: Boolean(document.getElementById('notifyMatchResults')?.checked)
+  };
+  localStorage.setItem(MESSAGE_NOTIFICATION_PREFS_KEY, JSON.stringify(preferences));
+  const status = document.getElementById('messageNotificationSaveStatus');
+  if (!authUser?.id) {
+    if (status) status.textContent = 'Je moet aangemeld zijn om instellingen te bewaren.';
+    return;
+  }
+  try {
+    const { error } = await supabaseClient.from('notification_preferences').upsert({
+      user_id: authUser.id,
+      private_messages: preferences.direct,
+      team_messages: preferences.team,
+      match_reminders: preferences.reminders,
+      match_results: preferences.results,
+      updated_at: new Date().toISOString()
+    }, { onConflict: 'user_id' });
+    if (error) throw error;
+    if (status) status.textContent = 'Je meldingsvoorkeuren zijn opgeslagen in Supabase.';
+  } catch (error) {
+    if (status) status.textContent = `Instellingen konden niet worden opgeslagen: ${error.message}`;
+  }
+}
+
+async function openMessageNotificationSettings() {
+  const status = document.getElementById('messageNotificationSaveStatus');
+  try {
+    const preferences = await loadMessageNotificationPreferences();
+    const mapping = {
+      notifyDirectMessages: preferences.direct,
+      notifyTeamMessages: preferences.team,
+      notifyMatchReminders: preferences.reminders,
+      notifyMatchResults: preferences.results
+    };
+    Object.entries(mapping).forEach(([id, checked]) => {
+      const input = document.getElementById(id);
+      if (input) input.checked = checked;
+    });
+    if (status) status.textContent = 'Je instellingen worden per account bewaard.';
+  } catch (error) {
+    if (status) status.textContent = error.message;
+  }
+  updateMessagePushPermissionStatus();
+  showOnly('messageSettings');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function updateMessagePushPermissionStatus(message = '') {
+  const status = document.getElementById('pushPermissionStatus');
+  const button = document.getElementById('requestPushPermissionButton');
+  if (!status || !button) return;
+  if (!('Notification' in window)) {
+    status.textContent = 'Deze browser ondersteunt geen webpushmeldingen.';
+    button.disabled = true;
+    return;
+  }
+  button.disabled = false;
+  if (message) status.textContent = message;
+  else if (Notification.permission === 'granted') {
+    status.textContent = 'Browsertoestemming is verleend. Activeer de pushregistratie om dit toestel aan je ADL2000-account te koppelen.';
+    button.textContent = 'Pushregistratie activeren';
+    button.disabled = false;
+  } else if (Notification.permission === 'denied') {
+    status.textContent = 'Meldingen zijn door de browser geblokkeerd. Pas dit aan via de site-instellingen van je browser.';
+    button.textContent = 'Geblokkeerd in browser';
+    button.disabled = true;
+  } else {
+    status.textContent = 'Je browser heeft nog geen toestemming voor meldingen.';
+    button.textContent = 'Toestemming geven';
+  }
+}
+
+function vapidPublicKeyBytes(base64UrlKey) {
+  const padding = '='.repeat((4 - base64UrlKey.length % 4) % 4);
+  const base64 = (base64UrlKey + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(base64);
+  return Uint8Array.from(raw, character => character.charCodeAt(0));
+}
+
+async function saveCurrentPushSubscription(subscription) {
+  if (!supabaseClient || !authUser?.id) throw new Error('Meld je eerst aan bij ADL2000.');
+  if (!activeSupabaseDeviceId) await registerSupabaseDevice();
+
+  const json = subscription.toJSON();
+  const p256dh = json.keys?.p256dh;
+  const authKey = json.keys?.auth;
+  if (!subscription.endpoint || !p256dh || !authKey) {
+    throw new Error('De browser gaf geen volledige pushabonnementsgegevens terug.');
+  }
+
+  const { error } = await supabaseClient
+    .from('push_subscriptions')
+    .upsert({
+      user_id: authUser.id,
+      device_id: activeSupabaseDeviceId,
+      endpoint: subscription.endpoint,
+      p256dh,
+      auth_key: authKey,
+      disabled_at: null,
+      updated_at: new Date().toISOString()
+    }, { onConflict: 'device_id' });
+
+  if (error) throw error;
+}
+
+function pushSubscriptionUsesCurrentVapidKey(subscription) {
+  // Een bestaande browser-subscription blijft aan de VAPID-public key
+  // gekoppeld waarmee ze oorspronkelijk werd aangemaakt. Vergelijk die
+  // sleutel expliciet zodat een oud abonnement na een sleutelwissel wordt
+  // vervangen in plaats van opnieuw naar Supabase te worden opgeslagen.
+  const existingKey = subscription?.options?.applicationServerKey;
+  if (!existingKey) return false;
+
+  const existingBytes = new Uint8Array(existingKey);
+  const expectedBytes = vapidPublicKeyBytes(VAPID_PUBLIC_KEY);
+  if (existingBytes.length !== expectedBytes.length) return false;
+
+  for (let index = 0; index < expectedBytes.length; index += 1) {
+    if (existingBytes[index] !== expectedBytes[index]) return false;
+  }
+  return true;
+}
+
+async function requestMessagePushPermission() {
+  if (!('Notification' in window) || !('PushManager' in window)) {
+    updateMessagePushPermissionStatus('Deze browser ondersteunt geen webpushmeldingen.');
+    return;
+  }
+  if (!window.isSecureContext) {
+    updateMessagePushPermissionStatus('Pushregistratie werkt alleen via HTTPS of localhost.');
+    return;
+  }
+  if (!supabaseClient || !authUser?.id) {
+    updateMessagePushPermissionStatus('Meld je eerst aan met je ADL2000-account.');
+    return;
+  }
+
+  const button = document.getElementById('requestPushPermissionButton');
+  if (button) button.disabled = true;
+  try {
+    const permission = Notification.permission === 'granted'
+      ? 'granted'
+      : await Notification.requestPermission();
+
+    if (permission !== 'granted') {
+      updateMessagePushPermissionStatus(permission === 'denied'
+        ? 'Je hebt meldingen geweigerd. Je kunt dit later wijzigen via de browserinstellingen.'
+        : 'Je hebt de toestemmingsvraag gesloten zonder keuze.');
+      return;
+    }
+
+    const registration = await navigator.serviceWorker.ready;
+    let subscription = await registration.pushManager.getSubscription();
+
+    if (subscription && !pushSubscriptionUsesCurrentVapidKey(subscription)) {
+      updateMessagePushPermissionStatus('Het bestaande pushabonnement wordt vernieuwd...');
+
+      // Markeer de oude serverregistratie als uitgeschakeld. De nieuwe
+      // subscription wordt hieronder onder hetzelfde device_id opgeslagen.
+      if (activeSupabaseDeviceId) {
+        const { error: disableError } = await supabaseClient
+          .from('push_subscriptions')
+          .update({
+            disabled_at: new Date().toISOString(),
+            updated_at: new Date().toISOString()
+          })
+          .eq('user_id', authUser.id)
+          .eq('device_id', activeSupabaseDeviceId);
+        if (disableError) throw disableError;
+      }
+
+      const unsubscribed = await subscription.unsubscribe();
+      if (!unsubscribed) {
+        throw new Error('Het oude pushabonnement kon niet worden verwijderd. Probeer opnieuw.');
+      }
+      subscription = null;
+    }
+
+    if (!subscription) {
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: vapidPublicKeyBytes(VAPID_PUBLIC_KEY)
+      });
+    }
+
+    await saveCurrentPushSubscription(subscription);
+    updateMessagePushPermissionStatus('Pushregistratie is vernieuwd en aan je ADL2000-account gekoppeld. De testverzending kan nu opnieuw geprobeerd worden.');
+    const status = document.getElementById('pushPermissionStatus');
+    if (status) status.dataset.pushRegistered = 'true';
+    if (button) button.textContent = 'Toestel geregistreerd';
+  } catch (error) {
+    console.error('ADL2000 pushregistratie:', error);
+    updateMessagePushPermissionStatus(`Pushregistratie is niet gelukt: ${error.message}`);
+  } finally {
+    if (button) button.disabled = Notification.permission === 'denied';
+  }
+}
+
+async function sendPushTestNotification() {
+  const button = document.getElementById('sendPushTestButton');
+  const status = document.getElementById('pushTestStatus');
+  if (!supabaseClient || !authUser?.id) {
+    if (status) status.textContent = 'Meld je eerst aan bij ADL2000.';
+    return;
+  }
+  if (button) button.disabled = true;
+  if (status) status.textContent = 'Testmelding wordt verstuurd...';
+  try {
+    const { data, error } = await supabaseClient.functions.invoke('send-push-test', {
+      body: {
+        title: 'ADL2000 - testmelding',
+        body: 'Goed nieuws! Pushmeldingen werken op dit toestel.',
+        url: '/'
+      }
+    });
+    if (error) throw error;
+    if (!data?.success || Number(data.sent) < 1) {
+      throw new Error(data?.error || data?.message || 'De testmelding kon niet worden afgeleverd.');
+    }
+    if (status) status.textContent = `Gelukt! De testmelding is verstuurd naar ${data.sent} toestel(len).`;
+  } catch (error) {
+    console.error('ADL2000 testpush:', error);
+    if (status) status.textContent = `Testmelding mislukt: ${error.message || 'Onbekende fout'}`;
+  } finally {
+    if (button) button.disabled = false;
+  }
 }
 
 async function openTeamDetail(afdeling, team, returnScreen = 'stand') {
@@ -5290,13 +6847,13 @@ function showAppUpdateMessage() {
   );
 
   alert(
-  "🎉 Wat is er nieuw?\n\n" +
-  "• 📺 Hyperscore toegevoegd met live scores per lokaal\n" +
-  "• 🗓️ Speeldag volgt automatisch de huidige kalenderweek\n" +
-  "• 🏆 Ploegstand houdt nu ook rekening met vooruitgespeelde wedstrijden\n" +
-  "• 📊 Persoonlijke statistieken verder verbeterd\n" +
-  "• 🎱 Wedstrijd- en speeldaginformatie duidelijker weergegeven\n" +
-  "• 📱 Diverse verbeteringen voor mobiel gebruik"
+  "🎉 Wat is er nieuw in ADL2000?\n\n" +
+  "• 💬 Pushmeldingen bij nieuwe privéberichten\n" +
+  "• 👥 Pushmeldingen bij nieuwe teamberichten\n" +
+  "• 🔕 Meldingsvoorkeuren voor privé- en teamberichten worden gerespecteerd\n" +
+  "• 🔐 Server controleert afzender, gesprek en ontvangers voordat een push wordt verstuurd\n" +
+  "• 📱 Pushmeldingen worden verstuurd naar actieve, geregistreerde toestellen\n\n" +
+  "Zorg dat pushmeldingen op je toestel geactiveerd zijn in ADL2000."
 );
 }
 

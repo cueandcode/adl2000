@@ -42,7 +42,7 @@
 
 
 
-  <div class="app">
+  <div class="app auth-locked">
 
 
 
@@ -75,37 +75,55 @@
 
 
     <section class="screen" id="welcomeScreen">
+      <div class="auth-card">
+        <form id="loginForm" class="auth-form" autocomplete="on">
+          <span class="eyebrow">ADL2000</span>
+          <h2>Aanmelden</h2>
+          <label for="loginUsername">E-mailadres</label>
+          <input id="loginUsername" type="email" autocomplete="email" required>
+          <label for="loginPassword">Wachtwoord</label>
+          <input id="loginPassword" type="password" autocomplete="current-password" required>
+          <button class="primary-button" id="loginButton" type="submit">Aanmelden</button>
+          <button class="link-button auth-switch" id="showRegisterButton" type="button">Nog geen account? Registreren</button>
+        </form>
 
+        <form id="registerForm" class="auth-form" hidden autocomplete="off">
+          <button class="text-button" id="backToLoginButton" type="button">← Terug naar aanmelden</button>
+          <span class="eyebrow">ADL2000</span>
+          <h2>Account aanvragen</h2>
+          <p class="muted auth-intro">Je e-mailadres is verplicht om later aan te melden. Kies je bestaande ADL-speler; je account wordt actief na e-mailbevestiging en goedkeuring door de beheerder.</p>
+          <label for="registerUsername">Gebruikersnaam</label>
+          <input id="registerUsername" type="text" minlength="3" maxlength="30" autocomplete="username" required>
+          <label for="registerEmail">E-mailadres (verplicht)</label>
+          <input id="registerEmail" type="email" autocomplete="email" required>
+          <label for="registerPassword">Wachtwoord</label>
+          <input id="registerPassword" type="password" minlength="10" maxlength="200" autocomplete="new-password" required>
+          <label for="registerPlayerSearch">Zoek jouw ADL-speler</label>
+          <input id="registerPlayerSearch" type="search" placeholder="Typ minstens 2 letters..." autocomplete="off">
+          <div class="status-text" id="registerPlayerStatus">Spelerslijst wordt geladen...</div>
+          <div class="player-results auth-player-results" id="registerPlayerResults"></div>
+          <div class="selected-player" id="selectedRegisterPlayer" hidden></div>
+          <button class="primary-button" id="registerButton" type="submit">Registratie aanvragen</button>
+        </form>
+        <div class="auth-status" id="authStatus" role="status" aria-live="polite">Meld je aan met je ADL2000-account.</div>
+      </div>
+    </section>
 
-
-     <div class="welcome-card">
-
-
-
-      <img alt="ADL2000" class="welcome-logo" src="adllogo.png"/>
-
-
-
-      <span class="eyebrow">Welkom</span>
-
-
-
-      <h2>Jouw competitie in één overzicht</h2>
-
-
-
-      <p>Kies één keer je speler. Daarna opent ADL2000 automatisch jouw persoonlijke dashboard.</p>
-
-
-
-      <button class="primary-button" id="startButton">Kies speler</button>
-
-
-
-     </div>
-
-
-
+    <section class="screen" hidden id="adminScreen">
+      <div class="admin-heading">
+        <span class="eyebrow">ADL2000 beheer</span>
+        <h2>Beheeraccounts</h2>
+        <p class="muted">Beoordeel aanvragen om toegang te krijgen tot ADL2000.</p>
+      </div>
+      <div class="admin-toolbar admin-toolbar-main">
+        <button class="primary-button admin-continue-button" id="adminContinueButton" type="button">Naar ADL2000</button>
+      </div>
+      <div class="admin-toolbar">
+        <button class="secondary-button" id="refreshPendingButton" type="button">Vernieuwen</button>
+        <button class="secondary-button" id="adminLogoutButton" type="button">Afmelden</button>
+      </div>
+      <div class="auth-status" id="adminStatus" role="status" aria-live="polite">Aanvragen laden...</div>
+      <div class="admin-account-list" id="pendingAccounts"></div>
     </section>
 
 
@@ -166,7 +184,12 @@
 
 
 
-      <h2 id="homeGreeting">Welkom</h2>
+      <div class="home-greeting-row">
+       <h2 id="homeGreeting">Welkom</h2>
+       <button class="home-messages-button" id="homeMessagesButton" type="button" aria-label="Open berichten" title="Berichten">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H7l-3.5 2v-5A7.5 7.5 0 1 1 20 11.5Z"/><path d="M8 11h8M8 14.5h5"/></svg>
+       </button>
+      </div>
 
 
 
@@ -630,6 +653,29 @@
 
 
 
+      <button class="menu-row" id="adminDashboardButton" type="button" hidden>
+
+       <span class="menu-row-text">
+
+        <strong>Beheeraccounts</strong>
+
+        <small>Registraties goedkeuren en beheren</small>
+
+       </span>
+
+       <span>›</span>
+
+      </button>
+
+
+      <button class="menu-row" id="tspChangesButton" type="button">
+       <span class="menu-row-text">
+        <strong>Wijziging TSP</strong>
+        <small>Bekijk de officiële TSP-wijzigingen van ADL2000</small>
+       </span>
+       <span class="menu-row-arrow">›</span>
+      </button>
+
       <button class="menu-row" id="searchOtherPlayer">
 
 
@@ -766,11 +812,11 @@
 
 
 
-        <strong>Andere speler kiezen</strong>
+        <strong>Afmelden</strong>
 
 
 
-        <small>Wijzig je persoonlijke dashboard</small>
+        <small>Log uit op dit toestel</small>
 
 
 
@@ -793,6 +839,139 @@
     </section>
 
 
+
+    <section class="screen tsp-changes-screen" hidden id="tspChangesScreen">
+      <button class="text-button" id="tspChangesBackButton" type="button">← Terug naar Overige</button>
+      <div class="section-heading">
+        <span class="eyebrow">ADL2000</span>
+        <h2>Wijziging TSP</h2>
+        <p class="muted">Officiële wijzigingen in de TSP-waarden voor seizoen 2026-27.</p>
+      </div>
+      <div class="tsp-changes-toolbar">
+        <span>Gegevens rechtstreeks uit de officiële ADL2000-gegevensbron</span>
+        <a class="text-button" href="https://www.adl2000.be/ADL/Info/Wijziging_TSP/Wijziging_TSP.php?seizoen_naam=2026-27&amp;huidig_seizoen=1&amp;seizoen_id=9" target="_blank" rel="noopener noreferrer">Open officiële pagina ↗</a>
+      </div>
+      <div class="tsp-changes-filters">
+        <label class="visually-hidden" for="tspChangesSearch">Zoek een speler, ploeg of opmerking</label>
+        <input class="search-input" id="tspChangesSearch" type="search" placeholder="Zoek speler, ploeg of opmerking..." autocomplete="off">
+        <label class="visually-hidden" for="tspChangesDivision">Filter op afdeling</label>
+        <select class="search-input tsp-changes-division" id="tspChangesDivision">
+          <option value="">Alle afdelingen</option>
+          <option value="A">Afdeling A</option>
+          <option value="B">Afdeling B</option>
+          <option value="C">Afdeling C</option>
+          <option value="D">Afdeling D</option>
+          <option value="E">Afdeling E</option>
+        </select>
+        <button class="secondary-button tsp-changes-refresh" id="tspChangesRefreshButton" type="button">Vernieuwen</button>
+      </div>
+      <div class="tsp-changes-summary" id="tspChangesSummary" aria-live="polite"></div>
+      <div class="tsp-changes-list" id="tspChangesList" aria-live="polite">
+        <div class="empty-state"><strong>Wijzigingen laden...</strong></div>
+      </div>
+      <p class="muted tsp-changes-footnote" id="tspChangesStatus">De officiële TSP-wijzigingen worden opgehaald.</p>
+    </section>
+
+    <section class="screen messages-screen" hidden id="messagesScreen">
+      <div class="messages-topbar">
+        <button class="text-button" id="messagesBackButton" type="button">← Terug naar Home</button>
+        <button class="secondary-button message-notification-settings-button" id="messagesNotificationSettingsButton" type="button" aria-label="Pushmeldingen instellen">
+          <span aria-hidden="true">🔔</span> Pushmeldingen
+        </button>
+      </div>
+      <div class="section-heading messages-heading">
+        <span class="eyebrow">ADL2000 communicatie</span>
+        <h2>Berichten</h2>
+        <p class="muted">Persoonlijke gesprekken, teamgroepen en berichten over je wedstrijden.</p>
+      </div>
+
+      <div class="message-live-status" id="messageLiveStatus" role="status" aria-live="polite">Berichten worden geladen...</div>
+
+      <div class="message-toolbar">
+        <div class="message-filters" role="group" aria-label="Berichten filteren">
+          <button class="message-filter active" data-message-filter="all" type="button">Alles</button>
+          <button class="message-filter" data-message-filter="direct" type="button">Persoonlijk</button>
+          <button class="message-filter" data-message-filter="team" type="button">Teamgroepen</button>
+        </div>
+        <button class="primary-button message-new-button" id="newMessageButton" type="button">+ Nieuw gesprek</button>
+      </div>
+
+      <div class="message-new-panel" id="newMessagePanel" hidden>
+        <div class="message-new-panel-head">
+          <strong>Nieuw persoonlijk gesprek</strong>
+          <button class="text-button" id="closeNewMessageButton" type="button">Sluiten</button>
+        </div>
+        <label for="messageContactSearch">Zoek een ADL2000-gebruiker</label>
+        <input id="messageContactSearch" type="search" placeholder="Naam of gebruikersnaam" autocomplete="off">
+        <div class="message-contact-results" id="messageContactResults" aria-live="polite"></div>
+      </div>
+
+      <div class="message-conversation-list" id="messageConversationList"></div>
+      <div class="message-service-info">
+        <strong>Automatische wedstrijdberichten</strong>
+        <p>De databasis is voorbereid voor herinneringen drie dagen vóór een wedstrijd en resultaatberichten na afloop. De automatische koppeling met de officiële ADL-kalender en uitslagen volgt in de volgende fase.</p>
+      </div>
+    </section>
+
+    <section class="screen message-settings-screen" hidden id="messageSettingsScreen">
+      <button class="text-button" id="messageSettingsBackButton" type="button">← Terug naar berichten</button>
+      <div class="section-heading">
+        <span class="eyebrow">ADL2000 communicatie</span>
+        <h2>Pushmeldingen</h2>
+        <p class="muted">Kies voor welke berichten en wedstrijden je een melding wilt ontvangen.</p>
+      </div>
+
+      <div class="message-live-status" role="status">Je meldingsvoorkeuren worden aan je ADL2000-account gekoppeld. Pushbezorging wordt apart geactiveerd.</div>
+
+      <div class="message-permission-card">
+        <div>
+          <strong>Toestemming op dit toestel</strong>
+          <p class="muted" id="pushPermissionStatus">Controleer of je browser pushmeldingen toestaat.</p>
+        </div>
+        <button class="primary-button" id="requestPushPermissionButton" type="button">Toestemming geven</button>
+        <button class="secondary-button" id="sendPushTestButton" type="button" style="margin-top:10px;">Stuur testmelding naar dit toestel</button>
+        <p class="muted" id="pushTestStatus" role="status" aria-live="polite"></p>
+      </div>
+
+      <div class="message-notification-options">
+        <label class="message-notification-option" for="notifyDirectMessages">
+          <span><strong>Privéberichten</strong><small>Wanneer iemand je persoonlijk een bericht stuurt.</small></span>
+          <input id="notifyDirectMessages" type="checkbox" checked>
+        </label>
+        <label class="message-notification-option" for="notifyTeamMessages">
+          <span><strong>Teamgroepen</strong><small>Nieuwe berichten in de groep van je team.</small></span>
+          <input id="notifyTeamMessages" type="checkbox" checked>
+        </label>
+        <label class="message-notification-option" for="notifyMatchReminders">
+          <span><strong>Wedstrijdherinnering</strong><small>Drie dagen vóór een geplande wedstrijd.</small></span>
+          <input id="notifyMatchReminders" type="checkbox" checked>
+        </label>
+        <label class="message-notification-option" for="notifyMatchResults">
+          <span><strong>Wedstrijdresultaten</strong><small>Na afloop: winst, verlies of gelijkspel met score.</small></span>
+          <input id="notifyMatchResults" type="checkbox" checked>
+        </label>
+      </div>
+      <div class="auth-status" id="messageNotificationSaveStatus" role="status" aria-live="polite">Je voorkeuren worden op dit toestel bewaard.</div>
+    </section>
+
+    <section class="screen message-chat-screen" hidden id="messageChatScreen">
+      <button class="text-button" id="messageChatBackButton" type="button">← Terug naar berichten</button>
+      <div class="message-chat-heading">
+        <div class="message-avatar" id="messageChatAvatar">AD</div>
+        <div class="message-chat-title-wrap">
+          <h2 id="messageChatTitle">Gesprek</h2>
+          <p class="muted" id="messageChatSubtitle">ADL2000 berichten</p>
+        </div>
+      </div>
+      <div class="message-live-status compact" id="messageChatStatus" role="status" aria-live="polite">Veilige verbinding met ADL2000-berichten.</div>
+      <div class="message-thread" id="messageThread" aria-live="polite"></div>
+      <form class="message-composer" id="messageComposer">
+        <label class="visually-hidden" for="messageComposerInput">Typ je bericht</label>
+        <textarea id="messageComposerInput" rows="1" maxlength="4000" placeholder="Typ een bericht..." required></textarea>
+        <button class="primary-button" id="sendMessageButton" type="submit" aria-label="Bericht versturen">Verstuur</button>
+      </form>
+      <p class="message-composer-note" id="messageComposerNote">Berichten worden veilig opgeslagen en live gedeeld.</p>
+    </section>
 
     <section class="screen" hidden="" id="recordsScreen">
 
@@ -1370,6 +1549,7 @@
 
 
 
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="app.js"></script>
 
 
