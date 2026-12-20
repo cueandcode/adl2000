@@ -1,4 +1,4 @@
-const CACHE_NAME = 'adl2000-v29';
+const CACHE_NAME = 'adl2000-v32';
 
 const APP_FILES = [
   './',

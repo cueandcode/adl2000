@@ -11,7 +11,7 @@ const supabaseClient = window.supabase?.createClient(
   { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } }
 );
 
-const APP_VERSION = '25';
+const APP_VERSION = '28';
 const APP_VERSION_STORAGE_KEY = 'adl2000AppVersion';
 
 const screens = {
@@ -365,8 +365,8 @@ async function handlePasswordRecovery(event) {
   const password = document.getElementById('recoveryPassword').value;
   const confirmation = document.getElementById('recoveryPasswordConfirm').value;
   const button = document.getElementById('recoveryPasswordButton');
-  if (password.length < 10) {
-    authMessage('Je nieuwe wachtwoord moet minstens 10 tekens bevatten.', 'error');
+  if (password.length < 6) {
+    authMessage('Je nieuwe wachtwoord moet minstens 6 tekens bevatten.', 'error');
     return;
   }
   if (password !== confirmation) {
@@ -780,8 +780,8 @@ async function handleRegistration(event) {
     authMessage('Vul een geldige voornaam en familienaam in.', 'error');
     return;
   }
-  if (password.length < 10) {
-    authMessage('Je wachtwoord moet minstens 10 tekens bevatten.', 'error');
+  if (password.length < 6) {
+    authMessage('Je wachtwoord moet minstens 6 tekens bevatten.', 'error');
     return;
   }
 
@@ -900,9 +900,9 @@ function renderAdminAccounts() {
     details.append(title, team, accountName, created, badge);
     card.appendChild(details);
 
+    const actions = document.createElement('div');
+    actions.className = 'admin-account-actions';
     if (account.status === 'pending') {
-      const actions = document.createElement('div');
-      actions.className = 'admin-account-actions';
       const approve = document.createElement('button');
       approve.className = 'approve-button';
       approve.type = 'button';
@@ -914,8 +914,14 @@ function renderAdminAccounts() {
       reject.textContent = 'Afwijzen';
       reject.addEventListener('click', () => reviewAccount(account.id, 'reject', reject));
       actions.append(approve, reject);
-      card.appendChild(actions);
     }
+    const remove = document.createElement('button');
+    remove.className = 'reject-button';
+    remove.type = 'button';
+    remove.textContent = 'Verwijderen';
+    remove.addEventListener('click', () => deletePlayerAccount(account, remove));
+    actions.appendChild(remove);
+    card.appendChild(actions);
     list.appendChild(card);
   });
 }
@@ -933,6 +939,30 @@ async function reviewAccount(userId, action, button) {
   } catch (error) {
     adminMessage(error.message, 'error');
     button.disabled = false;
+  }
+}
+
+async function deletePlayerAccount(account, button) {
+  const accountName = account.display_name || account.player_name || 'dit spelersaccount';
+  const confirmed = window.confirm(
+    `Wil je het account van ${accountName} volledig en definitief verwijderen? Dit kan niet ongedaan worden gemaakt.`
+  );
+  if (!confirmed) return;
+
+  button.disabled = true;
+  button.textContent = 'Verwijderen...';
+  try {
+    const { data, error } = await supabaseClient.functions.invoke('admin-delete-user', {
+      body: { user_id: account.id }
+    });
+    if (error) throw error;
+    if (!data?.success) throw new Error(data?.error || 'Het account kon niet volledig worden verwijderd.');
+    await loadPendingAccounts();
+    adminMessage(`${accountName} is volledig verwijderd.`, 'success');
+  } catch (error) {
+    adminMessage(`Verwijderen mislukt: ${error.message || 'Onbekende fout.'}`, 'error');
+    button.disabled = false;
+    button.textContent = 'Verwijderen';
   }
 }
 
@@ -6426,12 +6456,10 @@ function showAppUpdateMessage() {
 
   alert(
   "🎉 Wat is er nieuw in ADL2000?\n\n" +
-  "• 💬 Pushmeldingen bij nieuwe privéberichten\n" +
-  "• 👥 Pushmeldingen bij nieuwe teamberichten\n" +
-  "• 🔕 Meldingsvoorkeuren voor privé- en teamberichten worden gerespecteerd\n" +
-  "• 🔐 Server controleert afzender, gesprek en ontvangers voordat een push wordt verstuurd\n" +
-  "• 📱 Pushmeldingen worden verstuurd naar actieve, geregistreerde toestellen\n\n" +
-  "Zorg dat pushmeldingen op je toestel geactiveerd zijn in ADL2000."
+  "• 🏆 Rechtzetting van Bilhart-Mintjens Decor in de KVA-ranking\n" +
+  "• 📊 Toevoeging van TSP-gegevens\n" +
+  "• 🔐 Beveiliging: aanmelden is vereist om ADL2000 te gebruiken\n" +
+  "• 🗓️ Nieuwe layout van de tab Speeldag."
 );
 }
 
