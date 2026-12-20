@@ -960,7 +960,22 @@ async function deletePlayerAccount(account, button) {
     await loadPendingAccounts();
     adminMessage(`${accountName} is volledig verwijderd.`, 'success');
   } catch (error) {
-    adminMessage(`Verwijderen mislukt: ${error.message || 'Onbekende fout.'}`, 'error');
+    let detail = error?.message || 'Onbekende fout.';
+    // Supabase FunctionsHttpError bevat de Edge Function-response in error.context.
+    // Lees die response zodat de beheerder de echte oorzaak ziet i.p.v. alleen
+    // de algemene melding 'Edge Function returned a non-2xx status code'.
+    if (error?.context && typeof error.context.clone === 'function') {
+      try {
+        const responseBody = await error.context.clone().json();
+        detail = responseBody?.error || responseBody?.message || detail;
+      } catch (_) {
+        try {
+          const responseText = await error.context.clone().text();
+          if (responseText) detail = responseText;
+        } catch (_) {}
+      }
+    }
+    adminMessage(`Verwijderen mislukt: ${detail}`, 'error');
     button.disabled = false;
     button.textContent = 'Verwijderen';
   }
