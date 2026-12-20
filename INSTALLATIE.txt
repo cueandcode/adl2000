@@ -1,0 +1,35 @@
+ADL2000 – berichtendienst tijdelijk uitgeschakeld + registratie zonder bevestigingsmail
+
+BESTANDEN TE VERVANGEN IN DE ROOT VAN cueandcode/adl2000:
+- index.html
+- app.js
+- sw.js
+
+WAT IS AANGEPAST
+- De berichtenknop op Home is verwijderd.
+- De schermen Berichten, Pushmeldingen en chat zijn uit index.html verwijderd.
+- De berichtendienstcode en realtime inbox-subscripties zijn uit app.js verwijderd.
+- Pushweergave is tijdelijk uitgeschakeld in sw.js en de cacheversie is verhoogd.
+- De registratiepagina zegt niet langer dat e-mailbevestiging nodig is.
+- Na registratie ziet de speler de melding: “Je registratie is ontvangen. De beheerder zal je registratie goedkeuren of weigeren. Je ontvangt hierover geen e-mail.”
+- Het bestaande beheerdersproces voor goedkeuren/weigeren blijft behouden.
+
+BELANGRIJK: SUPABASE-INSTELLING
+Schakel in Supabase voor de Email-provider de instelling Confirm email uit (Authentication → Providers → Email; schakel Confirm email uit en sla op). Zonder deze instelling kan Supabase alsnog een bevestiging vereisen en wordt de speler niet meteen aangemeld in de app.
+
+VEILIGHEID EN BEHOUD
+- Er zijn geen SQL-tabellen, berichtenhistoriek, RLS-policies, databasefuncties of accounts verwijderd.
+- De berichtendienst-backend/Edge Functions blijven bewaard voor eventueel later hergebruik.
+- De eerder gecontroleerde pg_cron-planning was leeg; voer geen cron-setup uit zolang berichten uitgeschakeld blijven.
+- Pushabonnementen blijven in de database staan, maar de app vraagt geen push-toestemming en de service worker toont tijdelijk geen pushnotificaties.
+
+PUBLICEREN
+1. Maak voor de zekerheid eerst een kopie/backup van de huidige drie bestanden.
+2. Vervang in de lokale GitHub Desktop repository exact index.html, app.js en sw.js door deze versies.
+3. Controleer in GitHub Desktop dat exact deze drie bestanden gewijzigd zijn.
+4. Commit en Push naar main.
+5. Na deployment: open de app volledig opnieuw / herlaad hard (Ctrl+F5). Op iPhone kan het even duren voordat de nieuwe service worker actief is.
+6. Test aanmelden, registratie, goedkeuringsaanvraag en gewone app-navigatie.
+
+LET OP
+Deze wijzigingen zijn gebaseerd op de project-ZIP adl(3).zip gecombineerd met app.js uit ADL2000_max2_actieve_toestellen_v1.zip (de toegevoegde sessiebeveiliging). Als er sinds die bestanden nog andere app-wijzigingen rechtstreeks in GitHub zijn gepubliceerd, vergelijk die eerst en overschrijf ze niet blind.

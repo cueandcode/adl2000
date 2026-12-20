@@ -76,44 +76,67 @@
 
     <section class="screen" id="welcomeScreen">
       <div class="auth-card">
-        <form id="loginForm" class="auth-form" autocomplete="on">
+        <form id="playerLoginForm" class="auth-form" autocomplete="on">
           <span class="eyebrow">ADL2000</span>
-          <h2>Aanmelden</h2>
+          <h2>Speler aanmelden</h2>
+          <label for="playerLoginFirstName">Voornaam</label>
+          <input id="playerLoginFirstName" type="text" autocomplete="given-name" required>
+          <label for="playerLoginLastName">Familienaam</label>
+          <input id="playerLoginLastName" type="text" autocomplete="family-name" required>
+          <label for="playerLoginPassword">Wachtwoord</label>
+          <input id="playerLoginPassword" type="password" autocomplete="current-password" required>
+          <button class="primary-button" id="playerLoginButton" type="submit">Aanmelden</button>
+          <button class="link-button auth-switch" id="showRegisterButton" type="button">Nog geen account? Registreren</button>
+          <button class="link-button auth-switch" id="showAdminLoginButton" type="button">Beheerder? Aanmelden met e-mailadres</button>
+          <p class="muted auth-intro">Wachtwoord vergeten? Neem contact op met de ADL2000-beheerder.</p>
+        </form>
+
+        <form id="loginForm" class="auth-form" hidden autocomplete="on">
+          <button class="text-button" id="showPlayerLoginButton" type="button">← Terug naar spelersaanmelding</button>
+          <span class="eyebrow">ADL2000 beheer</span>
+          <h2>Beheerder aanmelden</h2>
           <label for="loginUsername">E-mailadres</label>
-          <input id="loginUsername" type="email" autocomplete="email" required>
+          <input id="loginUsername" type="email" autocomplete="username" required>
           <label for="loginPassword">Wachtwoord</label>
           <input id="loginPassword" type="password" autocomplete="current-password" required>
           <button class="primary-button" id="loginButton" type="submit">Aanmelden</button>
-          <button class="link-button auth-switch" id="showRegisterButton" type="button">Nog geen account? Registreren</button>
         </form>
 
         <form id="registerForm" class="auth-form" hidden autocomplete="off">
           <button class="text-button" id="backToLoginButton" type="button">← Terug naar aanmelden</button>
           <span class="eyebrow">ADL2000</span>
           <h2>Account aanvragen</h2>
-          <p class="muted auth-intro">Je e-mailadres is verplicht om later aan te melden. Kies je bestaande ADL-speler; je account wordt actief na e-mailbevestiging en goedkeuring door de beheerder.</p>
-          <label for="registerUsername">Gebruikersnaam</label>
-          <input id="registerUsername" type="text" minlength="3" maxlength="30" autocomplete="username" required>
-          <label for="registerEmail">E-mailadres (verplicht)</label>
-          <input id="registerEmail" type="email" autocomplete="email" required>
+          <p class="muted auth-intro">Registreer met je voornaam, familienaam en wachtwoord. Na het aanmelden kies je jouw officiële ADL-speler uit de lijst. Je registratie wordt pas actief nadat de beheerder ze goedkeurt.</p>
+          <label for="registerFirstName">Voornaam</label>
+          <input id="registerFirstName" type="text" minlength="2" maxlength="60" autocomplete="given-name" required>
+          <label for="registerLastName">Familienaam</label>
+          <input id="registerLastName" type="text" minlength="2" maxlength="80" autocomplete="family-name" required>
           <label for="registerPassword">Wachtwoord</label>
           <input id="registerPassword" type="password" minlength="10" maxlength="200" autocomplete="new-password" required>
-          <label for="registerPlayerSearch">Zoek jouw ADL-speler</label>
-          <input id="registerPlayerSearch" type="search" placeholder="Typ minstens 2 letters..." autocomplete="off">
-          <div class="status-text" id="registerPlayerStatus">Spelerslijst wordt geladen...</div>
-          <div class="player-results auth-player-results" id="registerPlayerResults"></div>
-          <div class="selected-player" id="selectedRegisterPlayer" hidden></div>
-          <button class="primary-button" id="registerButton" type="submit">Registratie aanvragen</button>
+          <button class="primary-button" id="registerButton" type="submit">Account aanmaken</button>
+          <p class="muted auth-intro">Er wordt geen e-mailadres gevraagd of bevestigingsmail verstuurd. Wachtwoord vergeten? Neem contact op met de beheerder.</p>
         </form>
-        <div class="auth-status" id="authStatus" role="status" aria-live="polite">Meld je aan met je ADL2000-account.</div>
+
+        <div id="claimPlayerPanel" class="auth-form" hidden>
+          <span class="eyebrow">ADL2000</span>
+          <h2>Kies jouw ADL-speler</h2>
+          <p class="muted auth-intro">Je bent aangemeld. Zoek je naam in de officiële spelerslijst en controleer goed of de ploeg en afdeling overeenkomen. Daarna beoordeelt de beheerder je registratie.</p>
+          <label for="claimPlayerSearch">Zoek jouw naam</label>
+          <input id="claimPlayerSearch" type="search" placeholder="Typ minstens 2 letters..." autocomplete="off">
+          <div class="status-text" id="claimPlayerStatus">Officiële ADL-spelerslijst laden...</div>
+          <div class="player-results auth-player-results" id="claimPlayerResults"></div>
+          <button class="text-button" id="claimPlayerLogoutButton" type="button">Afmelden</button>
+        </div>
+
+        <div class="auth-status" id="authStatus" role="status" aria-live="polite">Speler: meld je aan met je voornaam, familienaam en wachtwoord. Beheerder: gebruik aanmelden met e-mailadres.</div>
       </div>
     </section>
 
     <section class="screen" hidden id="adminScreen">
       <div class="admin-heading">
         <span class="eyebrow">ADL2000 beheer</span>
-        <h2>Beheeraccounts</h2>
-        <p class="muted">Beoordeel aanvragen om toegang te krijgen tot ADL2000.</p>
+        <h2>Gebruikersbeheer</h2>
+        <p class="muted">Bekijk alle geregistreerde spelers en beheer hun toegangsstatus.</p>
       </div>
       <div class="admin-toolbar admin-toolbar-main">
         <button class="primary-button admin-continue-button" id="adminContinueButton" type="button">Naar ADL2000</button>
@@ -122,7 +145,23 @@
         <button class="secondary-button" id="refreshPendingButton" type="button">Vernieuwen</button>
         <button class="secondary-button" id="adminLogoutButton" type="button">Afmelden</button>
       </div>
-      <div class="auth-status" id="adminStatus" role="status" aria-live="polite">Aanvragen laden...</div>
+      <div class="admin-account-summary" aria-label="Overzicht gebruikers">
+        <div><strong id="accountCountAll">–</strong><span>Totaal</span></div>
+        <div><strong id="accountCountPending">–</strong><span>In afwachting</span></div>
+        <div><strong id="accountCountApproved">–</strong><span>Goedgekeurd</span></div>
+        <div><strong id="accountCountOther">–</strong><span>Overige</span></div>
+      </div>
+      <div class="admin-account-filters">
+        <input id="adminAccountSearch" type="search" placeholder="Zoek op naam, ploeg of afdeling..." autocomplete="off" aria-label="Zoek accounts">
+        <select id="adminAccountStatusFilter" aria-label="Filter op accountstatus">
+          <option value="all">Alle statussen</option>
+          <option value="pending">In afwachting</option>
+          <option value="approved">Goedgekeurd</option>
+          <option value="rejected">Geweigerd</option>
+          <option value="disabled">Uitgeschakeld</option>
+        </select>
+      </div>
+      <div class="auth-status" id="adminStatus" role="status" aria-live="polite">Gebruikers laden...</div>
       <div class="admin-account-list" id="pendingAccounts"></div>
     </section>
 
@@ -186,9 +225,6 @@
 
       <div class="home-greeting-row">
        <h2 id="homeGreeting">Welkom</h2>
-       <button class="home-messages-button" id="homeMessagesButton" type="button" aria-label="Open berichten" title="Berichten">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H7l-3.5 2v-5A7.5 7.5 0 1 1 20 11.5Z"/><path d="M8 11h8M8 14.5h5"/></svg>
-       </button>
       </div>
 
 
@@ -870,107 +906,6 @@
         <div class="empty-state"><strong>Wijzigingen laden...</strong></div>
       </div>
       <p class="muted tsp-changes-footnote" id="tspChangesStatus">De officiële TSP-wijzigingen worden opgehaald.</p>
-    </section>
-
-    <section class="screen messages-screen" hidden id="messagesScreen">
-      <div class="messages-topbar">
-        <button class="text-button" id="messagesBackButton" type="button">← Terug naar Home</button>
-        <button class="secondary-button message-notification-settings-button" id="messagesNotificationSettingsButton" type="button" aria-label="Pushmeldingen instellen">
-          <span aria-hidden="true">🔔</span> Pushmeldingen
-        </button>
-      </div>
-      <div class="section-heading messages-heading">
-        <span class="eyebrow">ADL2000 communicatie</span>
-        <h2>Berichten</h2>
-        <p class="muted">Persoonlijke gesprekken, teamgroepen en berichten over je wedstrijden.</p>
-      </div>
-
-      <div class="message-live-status" id="messageLiveStatus" role="status" aria-live="polite">Berichten worden geladen...</div>
-
-      <div class="message-toolbar">
-        <div class="message-filters" role="group" aria-label="Berichten filteren">
-          <button class="message-filter active" data-message-filter="all" type="button">Alles</button>
-          <button class="message-filter" data-message-filter="direct" type="button">Persoonlijk</button>
-          <button class="message-filter" data-message-filter="team" type="button">Teamgroepen</button>
-        </div>
-        <button class="primary-button message-new-button" id="newMessageButton" type="button">+ Nieuw gesprek</button>
-      </div>
-
-      <div class="message-new-panel" id="newMessagePanel" hidden>
-        <div class="message-new-panel-head">
-          <strong>Nieuw persoonlijk gesprek</strong>
-          <button class="text-button" id="closeNewMessageButton" type="button">Sluiten</button>
-        </div>
-        <label for="messageContactSearch">Zoek een ADL2000-gebruiker</label>
-        <input id="messageContactSearch" type="search" placeholder="Naam of gebruikersnaam" autocomplete="off">
-        <div class="message-contact-results" id="messageContactResults" aria-live="polite"></div>
-      </div>
-
-      <div class="message-conversation-list" id="messageConversationList"></div>
-      <div class="message-service-info">
-        <strong>Automatische wedstrijdberichten</strong>
-        <p>De databasis is voorbereid voor herinneringen drie dagen vóór een wedstrijd en resultaatberichten na afloop. De automatische koppeling met de officiële ADL-kalender en uitslagen volgt in de volgende fase.</p>
-      </div>
-    </section>
-
-    <section class="screen message-settings-screen" hidden id="messageSettingsScreen">
-      <button class="text-button" id="messageSettingsBackButton" type="button">← Terug naar berichten</button>
-      <div class="section-heading">
-        <span class="eyebrow">ADL2000 communicatie</span>
-        <h2>Pushmeldingen</h2>
-        <p class="muted">Kies voor welke berichten en wedstrijden je een melding wilt ontvangen.</p>
-      </div>
-
-      <div class="message-live-status" role="status">Je meldingsvoorkeuren worden aan je ADL2000-account gekoppeld. Pushbezorging wordt apart geactiveerd.</div>
-
-      <div class="message-permission-card">
-        <div>
-          <strong>Toestemming op dit toestel</strong>
-          <p class="muted" id="pushPermissionStatus">Controleer of je browser pushmeldingen toestaat.</p>
-        </div>
-        <button class="primary-button" id="requestPushPermissionButton" type="button">Toestemming geven</button>
-        <button class="secondary-button" id="sendPushTestButton" type="button" style="margin-top:10px;">Stuur testmelding naar dit toestel</button>
-        <p class="muted" id="pushTestStatus" role="status" aria-live="polite"></p>
-      </div>
-
-      <div class="message-notification-options">
-        <label class="message-notification-option" for="notifyDirectMessages">
-          <span><strong>Privéberichten</strong><small>Wanneer iemand je persoonlijk een bericht stuurt.</small></span>
-          <input id="notifyDirectMessages" type="checkbox" checked>
-        </label>
-        <label class="message-notification-option" for="notifyTeamMessages">
-          <span><strong>Teamgroepen</strong><small>Nieuwe berichten in de groep van je team.</small></span>
-          <input id="notifyTeamMessages" type="checkbox" checked>
-        </label>
-        <label class="message-notification-option" for="notifyMatchReminders">
-          <span><strong>Wedstrijdherinnering</strong><small>Drie dagen vóór een geplande wedstrijd.</small></span>
-          <input id="notifyMatchReminders" type="checkbox" checked>
-        </label>
-        <label class="message-notification-option" for="notifyMatchResults">
-          <span><strong>Wedstrijdresultaten</strong><small>Na afloop: winst, verlies of gelijkspel met score.</small></span>
-          <input id="notifyMatchResults" type="checkbox" checked>
-        </label>
-      </div>
-      <div class="auth-status" id="messageNotificationSaveStatus" role="status" aria-live="polite">Je voorkeuren worden op dit toestel bewaard.</div>
-    </section>
-
-    <section class="screen message-chat-screen" hidden id="messageChatScreen">
-      <button class="text-button" id="messageChatBackButton" type="button">← Terug naar berichten</button>
-      <div class="message-chat-heading">
-        <div class="message-avatar" id="messageChatAvatar">AD</div>
-        <div class="message-chat-title-wrap">
-          <h2 id="messageChatTitle">Gesprek</h2>
-          <p class="muted" id="messageChatSubtitle">ADL2000 berichten</p>
-        </div>
-      </div>
-      <div class="message-live-status compact" id="messageChatStatus" role="status" aria-live="polite">Veilige verbinding met ADL2000-berichten.</div>
-      <div class="message-thread" id="messageThread" aria-live="polite"></div>
-      <form class="message-composer" id="messageComposer">
-        <label class="visually-hidden" for="messageComposerInput">Typ je bericht</label>
-        <textarea id="messageComposerInput" rows="1" maxlength="4000" placeholder="Typ een bericht..." required></textarea>
-        <button class="primary-button" id="sendMessageButton" type="submit" aria-label="Bericht versturen">Verstuur</button>
-      </form>
-      <p class="message-composer-note" id="messageComposerNote">Berichten worden veilig opgeslagen en live gedeeld.</p>
     </section>
 
     <section class="screen" hidden="" id="recordsScreen">

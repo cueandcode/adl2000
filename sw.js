@@ -1,4 +1,4 @@
-const CACHE_NAME = 'adl2000-v27';
+const CACHE_NAME = 'adl2000-v29';
 
 const APP_FILES = [
   './',
@@ -74,49 +74,7 @@ self.addEventListener('activate', event => {
 
 
 
-/* =========================================================
-   WEB PUSH
-   ========================================================= */
-
-self.addEventListener('push', event => {
-  let payload = {};
-  if (event.data) {
-    try {
-      payload = event.data.json();
-    } catch {
-      payload = { body: event.data.text() };
-    }
-  }
-
-  const title = payload.title || 'ADL2000';
-  const options = {
-    body: payload.body || 'Je hebt een nieuwe melding.',
-    icon: payload.icon || './adlicon.png',
-    badge: payload.badge || './adlicon.png',
-    data: { url: payload.url || './' },
-    tag: payload.tag || 'adl2000-notification',
-    renotify: Boolean(payload.renotify)
-  };
-
-  event.waitUntil(self.registration.showNotification(title, options));
-});
-
-self.addEventListener('notificationclick', event => {
-  event.notification.close();
-  const targetUrl = new URL(event.notification.data?.url || './', self.location.origin).href;
-
-  event.waitUntil((async () => {
-    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    for (const client of windows) {
-      if (client.url.startsWith(self.location.origin) && 'focus' in client) {
-        await client.focus();
-        if ('navigate' in client && client.url !== targetUrl) await client.navigate(targetUrl);
-        return;
-      }
-    }
-    if (self.clients.openWindow) await self.clients.openWindow(targetUrl);
-  })());
-});
+/* Web Push is temporarily disabled while the ADL2000 messaging service is paused. */
 
 /*
  * =========================================================
