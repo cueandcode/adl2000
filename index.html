@@ -31,6 +31,13 @@
 
 
   <link href="style.css" rel="stylesheet"/>
+  <style>
+   .app.auth-booting .app-content { min-height: calc(100vh - 112px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
+   .app.auth-booting #welcomeScreen { display: none !important; }
+   .app.auth-booting .app-content::before { content: "ADL2000 wordt geladen…"; color: #64748b; font-size: 14px; font-weight: 600; }
+   .app.auth-booting .app-content::after { content: ""; width: 28px; height: 28px; border: 3px solid #dce8e0; border-top-color: #08783f; border-radius: 50%; animation: adlAuthSpin .8s linear infinite; }
+   @keyframes adlAuthSpin { to { transform: rotate(360deg); } }
+  </style>
 
 
 
@@ -42,7 +49,7 @@
 
 
 
-  <div class="app auth-locked">
+  <div class="app auth-locked auth-booting">
 
 
 

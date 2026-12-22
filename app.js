@@ -191,8 +191,10 @@ function bindAuthControls() {
 }
 
 async function initializeAuth() {
-  showOnly('welcome');
+  // The initial HTML shows a neutral loading state. Do not reveal the login
+  // form until Supabase has restored the saved session from local storage.
   if (!supabaseClient) {
+    showOnly('welcome');
     authMessage('De Supabase-client kon niet geladen worden. Controleer je internetverbinding en herlaad de pagina.', 'error');
     return;
   }
@@ -217,6 +219,7 @@ async function initializeAuth() {
   authMessage('Je aanmeldstatus wordt gecontroleerd...', 'loading');
   const { data, error } = await supabaseClient.auth.getSession();
   if (error) {
+    showOnly('welcome');
     authMessage(`Aanmeldstatus kon niet worden gecontroleerd: ${error.message}`, 'error');
     return;
   }
@@ -226,6 +229,7 @@ async function initializeAuth() {
   } else if (data.session?.user) {
     await processSupabaseUser(data.session.user);
   } else {
+    showOnly('welcome');
     authMessage('Speler: meld je aan met je voornaam, familienaam en wachtwoord. Beheerder: gebruik aanmelden met e-mailadres.');
   }
 }
@@ -960,22 +964,7 @@ async function deletePlayerAccount(account, button) {
     await loadPendingAccounts();
     adminMessage(`${accountName} is volledig verwijderd.`, 'success');
   } catch (error) {
-    let detail = error?.message || 'Onbekende fout.';
-    // Supabase FunctionsHttpError bevat de Edge Function-response in error.context.
-    // Lees die response zodat de beheerder de echte oorzaak ziet i.p.v. alleen
-    // de algemene melding 'Edge Function returned a non-2xx status code'.
-    if (error?.context && typeof error.context.clone === 'function') {
-      try {
-        const responseBody = await error.context.clone().json();
-        detail = responseBody?.error || responseBody?.message || detail;
-      } catch (_) {
-        try {
-          const responseText = await error.context.clone().text();
-          if (responseText) detail = responseText;
-        } catch (_) {}
-      }
-    }
-    adminMessage(`Verwijderen mislukt: ${detail}`, 'error');
+    adminMessage(`Verwijderen mislukt: ${error.message || 'Onbekende fout.'}`, 'error');
     button.disabled = false;
     button.textContent = 'Verwijderen';
   }
@@ -1014,7 +1003,9 @@ function showOnly(name) {
     if (element) element.hidden = key !== name;
   });
 
-  document.querySelector('.app')?.classList.toggle('auth-locked', name === 'welcome');
+  const appRoot = document.querySelector('.app');
+  appRoot?.classList.toggle('auth-locked', name === 'welcome');
+  appRoot?.classList.remove('auth-booting');
 
   bottomNav.hidden =
   ![
